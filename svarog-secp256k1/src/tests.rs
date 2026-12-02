@@ -1,5 +1,58 @@
 use crate::*;
 use curve_abstract::*;
+use rug::{Integer, integer::Order};
+
+#[test]
+fn scalar_from_bytes_matches_integer_reduction() {
+    let order = Secp256k1::curve_order();
+    let mut multiword_borrow = [0u8; 32];
+    multiword_borrow[..16].fill(0xff);
+
+    for input in [
+        vec![],
+        vec![0x80, 0x01],
+        vec![0xff; 31],
+        (order.clone() - 1u32).to_digits(Order::Msf),
+        order.to_digits(Order::Msf),
+        (order.clone() + 1u32).to_digits(Order::Msf),
+        multiword_borrow.to_vec(),
+        vec![0xff; 32],
+        vec![0xff; 33],
+        [vec![0x80; 32], order.to_digits(Order::Msf)].concat(),
+    ] {
+        let expected = Integer::from_digits(&input, Order::Msf)
+            .keep_bits(256)
+            .modulo(order);
+        let bytes = Scalar::new_from_bytes(&input).to_bytes();
+        assert_eq!(bytes.len(), 32);
+        assert_eq!(
+            Integer::from_digits(&bytes, Order::Msf),
+            expected,
+            "input: {input:x?}"
+        );
+    }
+}
+
+#[test]
+fn scalar_add_and_sub_allow_cancellation() {
+    let zero = Scalar::new(0);
+    let one = Scalar::new(1);
+    let a = Scalar::new(42);
+    let neg_a = a.neg();
+    assert_eq!(zero.add(&zero), zero);
+    assert_eq!(a.add(&zero), a);
+    assert_eq!(zero.add(&a), a);
+    assert_eq!(a.add(&neg_a).to_bytes(), [0u8; 32]);
+    assert_eq!(neg_a.add(&a), zero);
+    assert_eq!(a.sub(&a), zero);
+    assert_eq!(zero.sub(&a), neg_a);
+
+    // A running sum can pass through zero before the final term.
+    let sum = [a, neg_a, one.clone()]
+        .iter()
+        .fold(zero, |sum, term| sum.add(term));
+    assert_eq!(sum, one);
+}
 
 #[test]
 fn test_scalar() {

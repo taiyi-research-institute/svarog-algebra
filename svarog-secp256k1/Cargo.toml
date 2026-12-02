@@ -1,6 +1,6 @@
 [package]
 name = "svarog-secp256k1"
-version = "0.1.1"
+version = "0.1.2"
 edition = "2024"
 description = "secp256k1 arithmetic with support for the identity point."
 repository.workspace = true

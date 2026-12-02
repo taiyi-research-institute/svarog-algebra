@@ -4,7 +4,7 @@ use rug::Integer;
 use secp256k1_sys::{self as ffi, CPtr};
 use serde::{Deserialize, Serialize};
 
-use crate::{CURVE_ORDER_WORDS, Secp256k1};
+use crate::Secp256k1;
 
 #[derive(Clone, Debug, Default)]
 pub struct Scalar(pub(crate) [u8; 32]);
@@ -12,10 +12,14 @@ pub struct Scalar(pub(crate) [u8; 32]);
 impl Scalar {
     /// Convert to internal C scalar representation (4×u64, native endian).
     pub(crate) fn to_cscalar(&self) -> ffi::CScalar {
-        let mut cs = ffi::CScalar { d: [0u64; 4] };
-        unsafe { ffi::svarog_scalar_set_b32(&mut cs, self.0.as_ptr(), core::ptr::null_mut()) };
-        cs
+        cscalar_from_bytes(&self.0)
     }
+}
+
+fn cscalar_from_bytes(bytes: &[u8; 32]) -> ffi::CScalar {
+    let mut scalar = ffi::CScalar { d: [0; 4] };
+    unsafe { ffi::svarog_scalar_set_b32(&mut scalar, bytes.as_ptr(), core::ptr::null_mut()) };
+    scalar
 }
 
 impl abs::TrScalar<Secp256k1> for Scalar {
@@ -48,37 +52,13 @@ impl abs::TrScalar<Secp256k1> for Scalar {
         Self::new_from_bytes(&num)
     }
 
-    // Big-endian, last 32 bytes.
+    // Reduce the least significant 32 bytes of the big-endian input modulo the group order.
     fn new_from_bytes(buf: &[u8]) -> Self {
         let mut num = [0u8; 32];
-        let (dst, src) = if buf.len() >= 32 {
-            (0, buf.len() - 32)
-        } else {
-            (32 - buf.len(), 0)
-        };
-        if !buf.is_empty() {
-            num[dst..].copy_from_slice(&buf[src..]);
-        }
-        if num.as_ref() > Secp256k1::curve_order_bytes() {
-            // ... then we have `num % CURVE_ORDER == num - CURVE_ORDER`.
-            let x2 = u64::from_be_bytes(num[16..24].try_into().unwrap());
-            let x1 = u64::from_be_bytes(num[24..32].try_into().unwrap());
-
-            let y2 = CURVE_ORDER_WORDS[2];
-            let y1 = CURVE_ORDER_WORDS[3];
-
-            let (z1, emprunt) = soustraire_avec_emprunt(x1, y1);
-            let x2 = if emprunt { x2 - 1 } else { x2 };
-            let (z2, emprunt) = soustraire_avec_emprunt(x2, y2);
-
-            // Note that x3 >= 0xFFFF_FFFF_FFFF_FFFE == y3.
-            let z3 = if emprunt { 0u8 } else { 1u8 };
-
-            num = [0u8; 32];
-            num[15] = z3;
-            num[16..24].copy_from_slice(&z2.to_be_bytes());
-            num[24..].copy_from_slice(&z1.to_be_bytes());
-        }
+        let len = buf.len().min(32);
+        num[32 - len..].copy_from_slice(&buf[buf.len() - len..]);
+        let reduced = cscalar_from_bytes(&num);
+        unsafe { ffi::svarog_scalar_get_b32(num.as_mut_ptr(), &reduced) };
         Scalar(num)
     }
 
@@ -103,24 +83,16 @@ impl abs::TrScalar<Secp256k1> for Scalar {
 
     #[inline]
     fn add(&self, other: &Self) -> Self {
-        let mut x = self.clone();
-        let success = unsafe {
-            ffi::secp256k1_ec_seckey_tweak_add(
-                ffi::secp256k1_context_no_precomp,
-                x.as_mut_c_ptr(),
-                other.as_c_ptr(),
-            )
-        };
-        if success != 1 {
-            if self == Secp256k1::zero() {
-                return other.clone();
-            }
-            if other == Secp256k1::zero() {
-                return self.clone();
-            }
-            assert_eq!(success, 1);
+        let lhs = self.to_cscalar();
+        let rhs = other.to_cscalar();
+        let mut sum = ffi::CScalar { d: [0; 4] };
+        let mut bytes = [0u8; 32];
+        unsafe {
+            // The return value reports modular reduction. The sum is valid in either case.
+            ffi::svarog_scalar_add(&mut sum, &lhs, &rhs);
+            ffi::svarog_scalar_get_b32(bytes.as_mut_ptr(), &sum);
         }
-        x
+        Self(bytes)
     }
 
     #[inline]
@@ -238,14 +210,5 @@ impl secp256k1_sys::CPtr for Scalar {
     fn as_mut_c_ptr(&mut self) -> *mut Self::Target {
         let &mut Scalar(ref mut dat) = self;
         dat.as_mut_ptr()
-    }
-}
-
-fn soustraire_avec_emprunt(x: u64, y: u64) -> (u64, bool) {
-    if y > x {
-        let res = u64::MAX - y + x + 1;
-        (res, true)
-    } else {
-        (x - y, false)
     }
 }

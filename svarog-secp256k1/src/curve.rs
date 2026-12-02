@@ -89,9 +89,3 @@ impl abs::TrCurve for Secp256k1 {
         &ONE
     }
 }
-
-#[rustfmt::skip]
-pub(crate) const CURVE_ORDER_WORDS: [u64; 4] = [
-    0xFFFF_FFFF_FFFF_FFFF, 0xFFFF_FFFF_FFFF_FFFE,
-    0xBAAE_DCE6_AF48_A03B, 0xBFD2_5E8C_D036_4141
-];
