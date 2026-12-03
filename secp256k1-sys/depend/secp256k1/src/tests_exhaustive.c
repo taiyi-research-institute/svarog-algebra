@@ -31,6 +31,11 @@
 #include "testutil.h"
 #include "util.h"
 
+#if defined(__GNUC__)
+# pragma GCC diagnostic push
+# pragma GCC diagnostic warning "-Wunused-function"
+#endif
+
 static int count = 2;
 
 static uint32_t num_cores = 1;
@@ -103,9 +108,11 @@ static void test_exhaustive_addition(const rustsecp256k1_v0_13_ge *group, const 
             rustsecp256k1_v0_13_gej_add_ge_var(&tmp, &groupj[i], &group[j], NULL);
             CHECK(rustsecp256k1_v0_13_gej_eq_ge_var(&tmp, &group[(i + j) % EXHAUSTIVE_TEST_ORDER]));
             /* add_zinv_var */
-            zless_gej.infinity = groupj[j].infinity;
-            zless_gej.x = groupj[j].x;
-            zless_gej.y = groupj[j].y;
+            if (rustsecp256k1_v0_13_gej_is_infinity(&groupj[j])) {
+                rustsecp256k1_v0_13_ge_set_infinity(&zless_gej);
+            } else {
+                rustsecp256k1_v0_13_ge_set_xy(&zless_gej, &groupj[j].x, &groupj[j].y);
+            }
             rustsecp256k1_v0_13_gej_add_zinv_var(&tmp, &groupj[i], &zless_gej, &fe_inv);
             CHECK(rustsecp256k1_v0_13_gej_eq_ge_var(&tmp, &group[(i + j) % EXHAUSTIVE_TEST_ORDER]));
         }
@@ -335,6 +342,10 @@ static void test_exhaustive_sign(const rustsecp256k1_v0_13_context *ctx, const r
      */
 }
 
+#ifdef ENABLE_MODULE_ECDH
+#include "modules/ecdh/tests_exhaustive_impl.h"
+#endif
+
 #ifdef ENABLE_MODULE_RECOVERY
 #include "modules/recovery/tests_exhaustive_impl.h"
 #endif
@@ -415,17 +426,13 @@ int main(int argc, char** argv) {
             /* Verify against ecmult_gen */
             {
                 rustsecp256k1_v0_13_scalar scalar_i;
-                rustsecp256k1_v0_13_gej generatedj;
                 rustsecp256k1_v0_13_ge generated;
 
                 rustsecp256k1_v0_13_scalar_set_int(&scalar_i, i);
-                rustsecp256k1_v0_13_ecmult_gen(&ctx->ecmult_gen_ctx, &generatedj, &scalar_i);
-                rustsecp256k1_v0_13_ge_set_gej(&generated, &generatedj);
+                rustsecp256k1_v0_13_ecmult_gen_ge(&ctx->ecmult_gen_ctx, &generated, &scalar_i);
 
-                CHECK(group[i].infinity == 0);
-                CHECK(generated.infinity == 0);
-                CHECK(rustsecp256k1_v0_13_fe_equal(&generated.x, &group[i].x));
-                CHECK(rustsecp256k1_v0_13_fe_equal(&generated.y, &group[i].y));
+                CHECK(!rustsecp256k1_v0_13_ge_is_infinity(&group[i]));
+                CHECK(rustsecp256k1_v0_13_ge_eq_var(&group[i], &generated));
             }
         }
 
@@ -437,6 +444,9 @@ int main(int argc, char** argv) {
         test_exhaustive_sign(ctx, group);
         test_exhaustive_verify(ctx, group);
 
+#ifdef ENABLE_MODULE_ECDH
+        test_exhaustive_ecdh(ctx, group);
+#endif
 #ifdef ENABLE_MODULE_RECOVERY
         test_exhaustive_recovery(ctx, group);
 #endif
@@ -459,8 +469,10 @@ int main(int argc, char** argv) {
         rustsecp256k1_v0_13_context_destroy(ctx);
     }
 
-    testrand_finish();
-
     printf("no problems found\n");
     return EXIT_SUCCESS;
 }
+
+#if defined(__GNUC__)
+# pragma GCC diagnostic pop
+#endif

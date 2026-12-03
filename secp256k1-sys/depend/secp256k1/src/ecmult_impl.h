@@ -70,12 +70,12 @@
  *  Lastly the zr[0] value, which isn't used above, is set so that:
  *  - a.z = z(pre_a[0]) / zr[0]
  */
-static void rustsecp256k1_v0_13_ecmult_odd_multiples_table(int n, rustsecp256k1_v0_13_ge *pre_a, rustsecp256k1_v0_13_fe *zr, rustsecp256k1_v0_13_fe *z, const rustsecp256k1_v0_13_gej *a) {
+static void rustsecp256k1_v0_13_ecmult_odd_multiples_table(size_t n, rustsecp256k1_v0_13_ge *pre_a, rustsecp256k1_v0_13_fe *zr, rustsecp256k1_v0_13_fe *z, const rustsecp256k1_v0_13_gej *a) {
     rustsecp256k1_v0_13_gej d, ai;
     rustsecp256k1_v0_13_ge d_ge;
-    int i;
+    size_t i;
 
-    VERIFY_CHECK(!a->infinity);
+    VERIFY_CHECK(!rustsecp256k1_v0_13_gej_is_infinity(a));
 
     rustsecp256k1_v0_13_gej_double_var(&d, a, NULL);
 
@@ -220,9 +220,24 @@ static int rustsecp256k1_v0_13_ecmult_wnaf(int *wnaf, int len, const rustsecp256
     return last_set_bit + 1;
 }
 
+/* Same as rustsecp256k1_v0_13_ecmult_wnaf, but stores to int8_t array. Requires w <= 8. */
+static int rustsecp256k1_v0_13_ecmult_wnaf_small(int8_t *wnaf, int len, const rustsecp256k1_v0_13_scalar *a, int w) {
+    int wnaf_tmp[256];
+    int ret, i;
+
+    VERIFY_CHECK(2 <= w && w <= 8);
+    ret = rustsecp256k1_v0_13_ecmult_wnaf(wnaf_tmp, len, a, w);
+
+    for (i = 0; i < len; i++) {
+        wnaf[i] = (int8_t)wnaf_tmp[i];
+    }
+
+    return ret;
+}
+
 struct rustsecp256k1_v0_13_strauss_point_state {
-    int wnaf_na_1[129];
-    int wnaf_na_lam[129];
+    int8_t wnaf_na_1[129];
+    int8_t wnaf_na_lam[129];
     int bits_na_1;
     int bits_na_lam;
 };
@@ -259,8 +274,8 @@ static void rustsecp256k1_v0_13_ecmult_strauss_wnaf(const struct rustsecp256k1_v
         rustsecp256k1_v0_13_scalar_split_lambda(&na_1, &na_lam, &na[np]);
 
         /* build wnaf representation for na_1 and na_lam. */
-        state->ps[no].bits_na_1   = rustsecp256k1_v0_13_ecmult_wnaf(state->ps[no].wnaf_na_1,   129, &na_1,   WINDOW_A);
-        state->ps[no].bits_na_lam = rustsecp256k1_v0_13_ecmult_wnaf(state->ps[no].wnaf_na_lam, 129, &na_lam, WINDOW_A);
+        state->ps[no].bits_na_1   = rustsecp256k1_v0_13_ecmult_wnaf_small(state->ps[no].wnaf_na_1,   129, &na_1,   WINDOW_A);
+        state->ps[no].bits_na_lam = rustsecp256k1_v0_13_ecmult_wnaf_small(state->ps[no].wnaf_na_lam, 129, &na_lam, WINDOW_A);
         VERIFY_CHECK(state->ps[no].bits_na_1 <= 129);
         VERIFY_CHECK(state->ps[no].bits_na_lam <= 129);
         if (state->ps[no].bits_na_1 > bits) {
@@ -296,8 +311,9 @@ static void rustsecp256k1_v0_13_ecmult_strauss_wnaf(const struct rustsecp256k1_v
     }
 
     for (np = 0; np < no; ++np) {
-        for (i = 0; i < ECMULT_TABLE_SIZE(WINDOW_A); i++) {
-            rustsecp256k1_v0_13_fe_mul(&state->aux[np * ECMULT_TABLE_SIZE(WINDOW_A) + i], &state->pre_a[np * ECMULT_TABLE_SIZE(WINDOW_A) + i].x, &rustsecp256k1_v0_13_const_beta);
+        size_t j;
+        for (j = 0; j < ECMULT_TABLE_SIZE(WINDOW_A); j++) {
+            rustsecp256k1_v0_13_fe_mul(&state->aux[np * ECMULT_TABLE_SIZE(WINDOW_A) + j], &state->pre_a[np * ECMULT_TABLE_SIZE(WINDOW_A) + j].x, &rustsecp256k1_v0_13_const_beta);
         }
     }
 
@@ -341,7 +357,7 @@ static void rustsecp256k1_v0_13_ecmult_strauss_wnaf(const struct rustsecp256k1_v
         }
     }
 
-    if (!r->infinity) {
+    if (!rustsecp256k1_v0_13_gej_is_infinity(r)) {
         rustsecp256k1_v0_13_fe_mul(&r->z, &r->z, &Z);
     }
 }
@@ -502,7 +518,6 @@ static int rustsecp256k1_v0_13_ecmult_pippenger_wnaf(rustsecp256k1_v0_13_gej *bu
     size_t np;
     size_t no = 0;
     int i;
-    int j;
 
     for (np = 0; np < num; ++np) {
         if (rustsecp256k1_v0_13_scalar_is_zero(&sc[np]) || rustsecp256k1_v0_13_ge_is_infinity(&pt[np])) {
@@ -520,16 +535,17 @@ static int rustsecp256k1_v0_13_ecmult_pippenger_wnaf(rustsecp256k1_v0_13_gej *bu
 
     for (i = n_wnaf - 1; i >= 0; i--) {
         rustsecp256k1_v0_13_gej running_sum;
+        int j;
+        size_t buc;
 
-        for(j = 0; j < ECMULT_TABLE_SIZE(bucket_window+2); j++) {
-            rustsecp256k1_v0_13_gej_set_infinity(&buckets[j]);
+        for (buc = 0; buc < ECMULT_TABLE_SIZE(bucket_window+2); buc++) {
+            rustsecp256k1_v0_13_gej_set_infinity(&buckets[buc]);
         }
 
         for (np = 0; np < no; ++np) {
             int n = state->wnaf_na[np*n_wnaf + i];
             struct rustsecp256k1_v0_13_pippenger_point_state point_state = state->ps[np];
             rustsecp256k1_v0_13_ge tmp;
-            int idx;
 
             if (i == 0) {
                 /* correct for wnaf skew */
@@ -540,16 +556,16 @@ static int rustsecp256k1_v0_13_ecmult_pippenger_wnaf(rustsecp256k1_v0_13_gej *bu
                 }
             }
             if (n > 0) {
-                idx = (n - 1)/2;
-                rustsecp256k1_v0_13_gej_add_ge_var(&buckets[idx], &buckets[idx], &pt[point_state.input_pos], NULL);
+                buc = (n - 1)/2;
+                rustsecp256k1_v0_13_gej_add_ge_var(&buckets[buc], &buckets[buc], &pt[point_state.input_pos], NULL);
             } else if (n < 0) {
-                idx = -(n + 1)/2;
+                buc = -(n + 1)/2;
                 rustsecp256k1_v0_13_ge_neg(&tmp, &pt[point_state.input_pos]);
-                rustsecp256k1_v0_13_gej_add_ge_var(&buckets[idx], &buckets[idx], &tmp, NULL);
+                rustsecp256k1_v0_13_gej_add_ge_var(&buckets[buc], &buckets[buc], &tmp, NULL);
             }
         }
 
-        for(j = 0; j < bucket_window; j++) {
+        for (j = 0; j < bucket_window; j++) {
             rustsecp256k1_v0_13_gej_double_var(r, r, NULL);
         }
 
@@ -562,8 +578,8 @@ static int rustsecp256k1_v0_13_ecmult_pippenger_wnaf(rustsecp256k1_v0_13_gej *bu
          *
          * The doubling is done implicitly by deferring the final window doubling (of 'r').
          */
-        for(j = ECMULT_TABLE_SIZE(bucket_window+2) - 1; j > 0; j--) {
-            rustsecp256k1_v0_13_gej_add_var(&running_sum, &running_sum, &buckets[j], NULL);
+        for (buc = ECMULT_TABLE_SIZE(bucket_window+2) - 1; buc > 0; buc--) {
+            rustsecp256k1_v0_13_gej_add_var(&running_sum, &running_sum, &buckets[buc], NULL);
             rustsecp256k1_v0_13_gej_add_var(r, r, &running_sum, NULL);
         }
 

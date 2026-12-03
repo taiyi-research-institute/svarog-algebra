@@ -1,2 +1,2 @@
 # This file was automatically created by vendor-libsecp.sh
-a660a4976efe880bae7982ee410b9e0dc59ac983
+6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d

@@ -8,5 +8,5 @@ license.workspace = true
 readme = "README.md"
 
 [dependencies]
-serde = "1.0.219"
-rug = { version = "1.28.1", features = ["serde"] }
+serde = "1.0.229"
+rug = { version = "1.30.0", features = ["serde"] }

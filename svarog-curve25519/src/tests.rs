@@ -8,7 +8,6 @@ fn test_sign_verify() {
     use std::io::{Seek, SeekFrom};
 
     use serde::{Deserialize, Serialize};
-    use serde_cbor;
     use tempfile::tempfile;
 
     let m = Scalar::new(114514);
@@ -31,9 +30,9 @@ fn test_sign_verify() {
 
     let sig = Signature(R, s);
     let mut file = tempfile().unwrap();
-    serde_cbor::to_writer(&file, &sig).unwrap();
+    ciborium::into_writer(&sig, &file).unwrap();
     file.seek(SeekFrom::Start(0)).unwrap();
-    let sig2: Signature = serde_cbor::from_reader(&file).unwrap();
+    let sig2: Signature = ciborium::from_reader(&file).unwrap();
     assert_eq!(sig, sig2);
 }
 

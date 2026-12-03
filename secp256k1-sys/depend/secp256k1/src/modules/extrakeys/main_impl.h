@@ -16,6 +16,13 @@ static SECP256K1_INLINE int rustsecp256k1_v0_13_xonly_pubkey_load(const rustsecp
 }
 
 static SECP256K1_INLINE void rustsecp256k1_v0_13_xonly_pubkey_save(rustsecp256k1_v0_13_xonly_pubkey *pubkey, rustsecp256k1_v0_13_ge *ge) {
+#ifdef VERIFY
+    /* ensure that the group element's Y coordinate is even, as per definition of x-only public keys */
+    rustsecp256k1_v0_13_fe y = ge->y;
+    rustsecp256k1_v0_13_fe_normalize_var(&y);
+    VERIFY_CHECK(!rustsecp256k1_v0_13_fe_is_odd(&y));
+#endif
+
     rustsecp256k1_v0_13_pubkey_save((rustsecp256k1_v0_13_pubkey *) pubkey, ge);
 }
 

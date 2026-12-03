@@ -10,6 +10,59 @@
 #ifndef SVAROG_ALGEBRA_IMPL_H
 #define SVAROG_ALGEBRA_IMPL_H
 
+#include <stddef.h>
+
+/* Rust exposes these six internal types with repr(C). Check the limb widths
+ * and field offsets against the Rust field declarations on this target.
+ * Using C models preserves the platform's native uint64_t alignment. */
+typedef uint64_t svarog_abi_fe[5];
+typedef uint64_t svarog_abi_words4[4];
+typedef struct { svarog_abi_fe x, y; int infinity; } svarog_abi_ge;
+typedef struct { svarog_abi_fe x, y, z; int infinity; } svarog_abi_gej;
+typedef struct { svarog_abi_words4 x, y; } svarog_abi_ge_storage;
+
+#define SVAROG_ABI_LAYOUT(type, model) \
+    STATIC_ASSERT(sizeof(type) == sizeof(model)); \
+    STATIC_ASSERT(offsetof(struct { char pad; type value; }, value) == \
+                  offsetof(struct { char pad; model value; }, value))
+#define SVAROG_ABI_FIELD(type, model, field) \
+    STATIC_ASSERT(offsetof(type, field) == offsetof(model, field))
+
+static void svarog_check_ffi_layout(void) {
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_fe, svarog_abi_fe);
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_fe_storage, svarog_abi_words4);
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_scalar, svarog_abi_words4);
+    STATIC_ASSERT(offsetof(rustsecp256k1_v0_13_fe, n) == 0 && sizeof(((rustsecp256k1_v0_13_fe*)0)->n[0]) == sizeof(uint64_t));
+    STATIC_ASSERT(offsetof(rustsecp256k1_v0_13_fe_storage, n) == 0 && sizeof(((rustsecp256k1_v0_13_fe_storage*)0)->n[0]) == sizeof(uint64_t));
+    STATIC_ASSERT(offsetof(rustsecp256k1_v0_13_scalar, d) == 0 && sizeof(((rustsecp256k1_v0_13_scalar*)0)->d[0]) == sizeof(uint64_t));
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_ge, svarog_abi_ge);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_ge, svarog_abi_ge, x);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_ge, svarog_abi_ge, y);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_ge, svarog_abi_ge, infinity);
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_gej, svarog_abi_gej);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_gej, svarog_abi_gej, x);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_gej, svarog_abi_gej, y);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_gej, svarog_abi_gej, z);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_gej, svarog_abi_gej, infinity);
+    SVAROG_ABI_LAYOUT(rustsecp256k1_v0_13_ge_storage, svarog_abi_ge_storage);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_ge_storage, svarog_abi_ge_storage, x);
+    SVAROG_ABI_FIELD(rustsecp256k1_v0_13_ge_storage, svarog_abi_ge_storage, y);
+}
+
+#undef SVAROG_ABI_LAYOUT
+#undef SVAROG_ABI_FIELD
+
+/* libsecp256k1 0.8 removed these two aliases exposed by our Rust sys ABI. */
+const rustsecp256k1_v0_13_context * const rustsecp256k1_v0_13_context_no_precomp = &rustsecp256k1_v0_13_context_static_;
+#ifdef ENABLE_MODULE_SCHNORRSIG
+int rustsecp256k1_v0_13_schnorrsig_sign(const rustsecp256k1_v0_13_context *ctx, unsigned char *sig64,
+                     const unsigned char *msg32, const rustsecp256k1_v0_13_keypair *keypair,
+                     const unsigned char *aux_rand32) {
+    return rustsecp256k1_v0_13_schnorrsig_sign32(ctx, sig64, msg32, keypair, aux_rand32);
+}
+#endif
+
+
 /* ===== Group element (point) operations ===== */
 
 void svarog_gej_set_infinity(rustsecp256k1_v0_13_gej *r) {
@@ -191,7 +244,7 @@ void svarog_ecmult_const(rustsecp256k1_v0_13_gej *r,
 void svarog_ecmult_gen(const rustsecp256k1_v0_13_context *ctx,
                        rustsecp256k1_v0_13_gej *r,
                        const rustsecp256k1_v0_13_scalar *a) {
-    rustsecp256k1_v0_13_ecmult_gen(&ctx->ecmult_gen_ctx, r, a);
+    rustsecp256k1_v0_13_ecmult_gen_gej(&ctx->ecmult_gen_ctx, r, a);
 }
 
 /* ===== Field element operations ===== */

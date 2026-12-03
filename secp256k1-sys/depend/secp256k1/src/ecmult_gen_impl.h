@@ -14,8 +14,8 @@
 #include "hash_impl.h"
 #include "precomputed_ecmult_gen.h"
 
-static void rustsecp256k1_v0_13_ecmult_gen_context_build(rustsecp256k1_v0_13_ecmult_gen_context *ctx) {
-    rustsecp256k1_v0_13_ecmult_gen_blind(ctx, NULL);
+static void rustsecp256k1_v0_13_ecmult_gen_context_build(rustsecp256k1_v0_13_ecmult_gen_context *ctx, const rustsecp256k1_v0_13_hash_ctx *hash_ctx) {
+    rustsecp256k1_v0_13_ecmult_gen_blind(ctx, hash_ctx, NULL);
     ctx->built = 1;
 }
 
@@ -51,7 +51,7 @@ static void rustsecp256k1_v0_13_ecmult_gen_scalar_diff(rustsecp256k1_v0_13_scala
     rustsecp256k1_v0_13_scalar_add(diff, diff, &neghalf);
 }
 
-static void rustsecp256k1_v0_13_ecmult_gen(const rustsecp256k1_v0_13_ecmult_gen_context *ctx, rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_scalar *gn) {
+static void rustsecp256k1_v0_13_ecmult_gen_gej(const rustsecp256k1_v0_13_ecmult_gen_context *ctx, rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_scalar *gn) {
     uint32_t comb_off;
     rustsecp256k1_v0_13_ge add;
     rustsecp256k1_v0_13_fe neg;
@@ -213,7 +213,7 @@ static void rustsecp256k1_v0_13_ecmult_gen(const rustsecp256k1_v0_13_ecmult_gen_
                  * but this would simply discard the bits that fall off at the bottom,
                  * and thus, for example, bitdata could still have only two values if we
                  * happen to shift by exactly 31 positions. We use a rotation instead,
-                 * which ensures that bitdata doesn't loose entropy. This relies on the
+                 * which ensures that bitdata doesn't lose entropy. This relies on the
                  * rotation being atomic, i.e., the compiler emitting an actual rot
                  * instruction. */
                 uint32_t bitdata = rustsecp256k1_v0_13_rotr32(recoded[bit_pos >> 5], bit_pos & 0x1f);
@@ -242,7 +242,7 @@ static void rustsecp256k1_v0_13_ecmult_gen(const rustsecp256k1_v0_13_ecmult_gen_
              *    (https://cryptojedi.org/peter/data/chesrump-20130822.pdf) and
              *   "Cache Attacks and Countermeasures: the Case of AES", RSA 2006,
              *    by Dag Arne Osvik, Adi Shamir, and Eran Tromer
-             *    (https://www.tau.ac.il/~tromer/papers/cache.pdf)
+             *    (https://eprint.iacr.org/2005/271.pdf)
              */
             for (index = 0; index < COMB_POINTS; ++index) {
                 rustsecp256k1_v0_13_ge_storage_cmov(&adds, &rustsecp256k1_v0_13_ecmult_gen_prec_table[block][index], index == abs);
@@ -277,15 +277,23 @@ static void rustsecp256k1_v0_13_ecmult_gen(const rustsecp256k1_v0_13_ecmult_gen_
     /* Cleanup. */
     rustsecp256k1_v0_13_fe_clear(&neg);
     rustsecp256k1_v0_13_ge_clear(&add);
-    rustsecp256k1_v0_13_memclear(&adds, sizeof(adds));
-    rustsecp256k1_v0_13_memclear(&recoded, sizeof(recoded));
+    rustsecp256k1_v0_13_memclear_explicit(&adds, sizeof(adds));
+    rustsecp256k1_v0_13_memclear_explicit(&recoded, sizeof(recoded));
+}
+
+SECP256K1_INLINE static void rustsecp256k1_v0_13_ecmult_gen_ge(const rustsecp256k1_v0_13_ecmult_gen_context *ctx, rustsecp256k1_v0_13_ge *r, const rustsecp256k1_v0_13_scalar *a) {
+    rustsecp256k1_v0_13_gej rj;
+    rustsecp256k1_v0_13_ecmult_gen_gej(ctx, &rj, a);
+    rustsecp256k1_v0_13_ge_set_gej(r, &rj);
+    /* Jacobian coordinates resulting from our multiplication algorithm could potentially leak
+     * information about the secret input scalar, so clear the memory out to be on the safe side. */
+    rustsecp256k1_v0_13_gej_clear(&rj);
 }
 
 /* Setup blinding values for rustsecp256k1_v0_13_ecmult_gen. */
-static void rustsecp256k1_v0_13_ecmult_gen_blind(rustsecp256k1_v0_13_ecmult_gen_context *ctx, const unsigned char *seed32) {
+static void rustsecp256k1_v0_13_ecmult_gen_blind(rustsecp256k1_v0_13_ecmult_gen_context *ctx, const rustsecp256k1_v0_13_hash_ctx *hash_ctx, const unsigned char *seed32) {
     rustsecp256k1_v0_13_scalar b;
     rustsecp256k1_v0_13_scalar diff;
-    rustsecp256k1_v0_13_gej gb;
     rustsecp256k1_v0_13_fe f;
     unsigned char nonce32[32];
     rustsecp256k1_v0_13_rfc6979_hmac_sha256 rng;
@@ -309,31 +317,29 @@ static void rustsecp256k1_v0_13_ecmult_gen_blind(rustsecp256k1_v0_13_ecmult_gen_
      */
     VERIFY_CHECK(seed32 != NULL);
     memcpy(keydata + 32, seed32, 32);
-    rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(&rng, keydata, 64);
-    rustsecp256k1_v0_13_memclear(keydata, sizeof(keydata));
+    rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(hash_ctx, &rng, keydata, 64);
+    rustsecp256k1_v0_13_memclear_explicit(keydata, sizeof(keydata));
 
     /* Compute projective blinding factor (cannot be 0). */
-    rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(&rng, nonce32, 32);
+    rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(hash_ctx, &rng, nonce32, 32);
     rustsecp256k1_v0_13_fe_set_b32_mod(&f, nonce32);
     rustsecp256k1_v0_13_fe_cmov(&f, &rustsecp256k1_v0_13_fe_one, rustsecp256k1_v0_13_fe_normalizes_to_zero(&f));
     ctx->proj_blind = f;
 
     /* For a random blinding value b, set scalar_offset=diff-b, ge_offset=bG */
-    rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(&rng, nonce32, 32);
+    rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(hash_ctx, &rng, nonce32, 32);
     rustsecp256k1_v0_13_scalar_set_b32(&b, nonce32, NULL);
     /* The blinding value cannot be zero, as that would mean ge_offset = infinity,
      * which rustsecp256k1_v0_13_gej_add_ge cannot handle. */
     rustsecp256k1_v0_13_scalar_cmov(&b, &rustsecp256k1_v0_13_scalar_one, rustsecp256k1_v0_13_scalar_is_zero(&b));
     rustsecp256k1_v0_13_rfc6979_hmac_sha256_finalize(&rng);
-    rustsecp256k1_v0_13_ecmult_gen(ctx, &gb, &b);
+    rustsecp256k1_v0_13_ecmult_gen_ge(ctx, &ctx->ge_offset, &b);
     rustsecp256k1_v0_13_scalar_negate(&b, &b);
     rustsecp256k1_v0_13_scalar_add(&ctx->scalar_offset, &b, &diff);
-    rustsecp256k1_v0_13_ge_set_gej(&ctx->ge_offset, &gb);
 
     /* Clean up. */
-    rustsecp256k1_v0_13_memclear(nonce32, sizeof(nonce32));
+    rustsecp256k1_v0_13_memclear_explicit(nonce32, sizeof(nonce32));
     rustsecp256k1_v0_13_scalar_clear(&b);
-    rustsecp256k1_v0_13_gej_clear(&gb);
     rustsecp256k1_v0_13_fe_clear(&f);
     rustsecp256k1_v0_13_rfc6979_hmac_sha256_clear(&rng);
 }

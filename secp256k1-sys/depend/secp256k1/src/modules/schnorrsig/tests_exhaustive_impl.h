@@ -56,7 +56,7 @@ static const unsigned char invalid_pubkey_bytes[][32] = {
     }
 };
 
-#define NUM_INVALID_KEYS (sizeof(invalid_pubkey_bytes) / sizeof(invalid_pubkey_bytes[0]))
+#define NUM_INVALID_KEYS (ARRAY_SIZE(invalid_pubkey_bytes))
 
 static int rustsecp256k1_v0_13_hardened_nonce_function_smallint(unsigned char *nonce32, const unsigned char *msg,
                                                       size_t msglen,
@@ -105,7 +105,7 @@ static void test_exhaustive_schnorrsig_verify(const rustsecp256k1_v0_13_context 
                 rustsecp256k1_v0_13_scalar e;
                 unsigned char msg32[32];
                 testrand256(msg32);
-                rustsecp256k1_v0_13_schnorrsig_challenge(&e, sig64, msg32, sizeof(msg32), pk32);
+                rustsecp256k1_v0_13_schnorrsig_challenge(rustsecp256k1_v0_13_get_hash_context(ctx), &e, sig64, msg32, sizeof(msg32), pk32);
                 /* Only do work if we hit a challenge we haven't tried before. */
                 if (!e_done[e]) {
                     /* Iterate over the possible valid last 32 bytes in the signature.
@@ -162,7 +162,7 @@ static void test_exhaustive_schnorrsig_sign(const rustsecp256k1_v0_13_context *c
             while (e_count_done < EXHAUSTIVE_TEST_ORDER) {
                 rustsecp256k1_v0_13_scalar e;
                 testrand256(msg32);
-                rustsecp256k1_v0_13_schnorrsig_challenge(&e, xonly_pubkey_bytes[k - 1], msg32, sizeof(msg32), xonly_pubkey_bytes[d - 1]);
+                rustsecp256k1_v0_13_schnorrsig_challenge(rustsecp256k1_v0_13_get_hash_context(ctx), &e, xonly_pubkey_bytes[k - 1], msg32, sizeof(msg32), xonly_pubkey_bytes[d - 1]);
                 /* Only do work if we hit a challenge we haven't tried before. */
                 if (!e_done[e]) {
                     rustsecp256k1_v0_13_scalar expected_s = (actual_k + e * actual_d) % EXHAUSTIVE_TEST_ORDER;

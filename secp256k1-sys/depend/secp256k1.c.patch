@@ -1,7 +1,7 @@
-140,150d139
+143,153d142
 < secp256k1_context* secp256k1_context_create(unsigned int flags) {
 <     size_t const prealloc_size = secp256k1_context_preallocated_size(flags);
-<     secp256k1_context* ctx = (secp256k1_context*)checked_malloc(&default_error_callback, prealloc_size);
+<     secp256k1_context* ctx = checked_malloc(&default_error_callback, prealloc_size);
 <     if (EXPECT(secp256k1_context_preallocated_create(ctx, flags) == NULL, 0)) {
 <         free(ctx);
 <         return NULL;
@@ -10,7 +10,7 @@
 <     return ctx;
 < }
 < 
-162,174d150
+165,177d153
 < secp256k1_context* secp256k1_context_clone(const secp256k1_context* ctx) {
 <     secp256k1_context* ret;
 <     size_t prealloc_size;
@@ -19,12 +19,12 @@
 <     ARG_CHECK(secp256k1_context_is_proper(ctx));
 < 
 <     prealloc_size = secp256k1_context_preallocated_clone_size(ctx);
-<     ret = (secp256k1_context*)checked_malloc(&ctx->error_callback, prealloc_size);
+<     ret = checked_malloc(&ctx->error_callback, prealloc_size);
 <     ret = secp256k1_context_preallocated_clone(ctx, ret);
 <     return ret;
 < }
 < 
-186,197d161
+189,200d164
 < void secp256k1_context_destroy(secp256k1_context* ctx) {
 <     ARG_CHECK_VOID(ctx == NULL || secp256k1_context_is_proper(ctx));
 < 
@@ -37,7 +37,7 @@
 <     free(ctx);
 < }
 < 
-223,232d185
+239,248d202
 < }
 < 
 < static secp256k1_scratch_space* secp256k1_scratch_space_create(const secp256k1_context* ctx, size_t max_size) {

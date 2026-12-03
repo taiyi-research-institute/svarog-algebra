@@ -124,20 +124,9 @@ SECP256K1_API int rustsecp256k1_v0_13_schnorrsig_sign32(
     const unsigned char *aux_rand32
 ) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4);
 
-/** Same as rustsecp256k1_v0_13_schnorrsig_sign32, but DEPRECATED. Will be removed in
- *  future versions. */
-SECP256K1_API int rustsecp256k1_v0_13_schnorrsig_sign(
-    const rustsecp256k1_v0_13_context *ctx,
-    unsigned char *sig64,
-    const unsigned char *msg32,
-    const rustsecp256k1_v0_13_keypair *keypair,
-    const unsigned char *aux_rand32
-) SECP256K1_ARG_NONNULL(1) SECP256K1_ARG_NONNULL(2) SECP256K1_ARG_NONNULL(3) SECP256K1_ARG_NONNULL(4)
-  SECP256K1_DEPRECATED("Use rustsecp256k1_v0_13_schnorrsig_sign32 instead");
-
 /** Create a Schnorr signature with a more flexible API.
  *
- *  Same arguments as rustsecp256k1_v0_13_schnorrsig_sign except that it allows signing
+ *  Same arguments as rustsecp256k1_v0_13_schnorrsig_sign32 except that it allows signing
  *  variable length messages and accepts a pointer to an extraparams object that
  *  allows customizing signing by passing additional arguments.
  *

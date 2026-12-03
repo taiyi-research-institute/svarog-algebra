@@ -1,6 +1,6 @@
 use curve_abstract::{TrCurve, TrScalar};
 use curve25519_dalek::Scalar as EdwardScalar;
-use rand::{TryRngCore, rngs::OsRng};
+use rand::{TryRng, rngs::SysRng};
 use rug::Integer;
 use serde::{Deserialize, Serialize};
 
@@ -23,11 +23,11 @@ impl TrScalar<Curve25519> for Scalar {
     /// Draw from the OS RNG directly rather than from `rand::rng()`.
     /// `ThreadRng` caches a ChaCha12 state per thread and is NOT reseeded on
     /// `fork(2)`, so a forked child would replay the parent's scalars --
-    /// fatal for signature nonces. `OsRng` is fork-safe.
+    /// fatal for signature nonces. `SysRng` is fork-safe.
     #[inline]
     fn new_rand() -> Self {
         let mut buf = [0u8; 64];
-        OsRng
+        SysRng
             .try_fill_bytes(&mut buf)
             .expect("OS random number generator failure");
         Self::new_from_bytes(&buf)

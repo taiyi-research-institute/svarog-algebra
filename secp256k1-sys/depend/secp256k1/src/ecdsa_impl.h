@@ -196,6 +196,7 @@ static int rustsecp256k1_v0_13_ecdsa_sig_verify(const rustsecp256k1_v0_13_scalar
     unsigned char c[32];
     rustsecp256k1_v0_13_scalar sn, u1, u2;
 #if !defined(EXHAUSTIVE_TEST_ORDER)
+    int range;
     rustsecp256k1_v0_13_fe xr;
 #endif
     rustsecp256k1_v0_13_gej pubkeyj;
@@ -226,9 +227,16 @@ static int rustsecp256k1_v0_13_ecdsa_sig_verify(const rustsecp256k1_v0_13_scalar
     return rustsecp256k1_v0_13_scalar_eq(sigr, &computed_r);
 }
 #else
+
+    /* Interpret sigr as a field element xr  */
     rustsecp256k1_v0_13_scalar_get_b32(c, sigr);
-    /* we can ignore the fe_set_b32_limit return value, because we know the input is in range */
-    (void)rustsecp256k1_v0_13_fe_set_b32_limit(&xr, c);
+    range = rustsecp256k1_v0_13_fe_set_b32_limit(&xr, c);
+#ifdef VERIFY
+    /* We know that c is in range; it comes from a scalar. */
+    VERIFY_CHECK(range);
+#else
+    (void)range;
+#endif
 
     /** We now have the recomputed R point in pr, and its claimed x coordinate (modulo n)
      *  in xr. Naively, we would extract the x coordinate from pr (requiring a inversion modulo p),
@@ -265,14 +273,12 @@ static int rustsecp256k1_v0_13_ecdsa_sig_verify(const rustsecp256k1_v0_13_scalar
 
 static int rustsecp256k1_v0_13_ecdsa_sig_sign(const rustsecp256k1_v0_13_ecmult_gen_context *ctx, rustsecp256k1_v0_13_scalar *sigr, rustsecp256k1_v0_13_scalar *sigs, const rustsecp256k1_v0_13_scalar *seckey, const rustsecp256k1_v0_13_scalar *message, const rustsecp256k1_v0_13_scalar *nonce, int *recid) {
     unsigned char b[32];
-    rustsecp256k1_v0_13_gej rp;
     rustsecp256k1_v0_13_ge r;
     rustsecp256k1_v0_13_scalar n;
     int overflow = 0;
     int high;
 
-    rustsecp256k1_v0_13_ecmult_gen(ctx, &rp, nonce);
-    rustsecp256k1_v0_13_ge_set_gej(&r, &rp);
+    rustsecp256k1_v0_13_ecmult_gen_ge(ctx, &r, nonce);
     rustsecp256k1_v0_13_fe_normalize(&r.x);
     rustsecp256k1_v0_13_fe_normalize(&r.y);
     rustsecp256k1_v0_13_fe_get_b32(b, &r.x);
@@ -288,7 +294,6 @@ static int rustsecp256k1_v0_13_ecdsa_sig_sign(const rustsecp256k1_v0_13_ecmult_g
     rustsecp256k1_v0_13_scalar_inverse(sigs, nonce);
     rustsecp256k1_v0_13_scalar_mul(sigs, sigs, &n);
     rustsecp256k1_v0_13_scalar_clear(&n);
-    rustsecp256k1_v0_13_gej_clear(&rp);
     rustsecp256k1_v0_13_ge_clear(&r);
     high = rustsecp256k1_v0_13_scalar_is_high(sigs);
     rustsecp256k1_v0_13_scalar_cond_negate(sigs, high);

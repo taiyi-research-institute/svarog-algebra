@@ -9,6 +9,7 @@ else
 fi
 SECP_SYS="$SECP_VENDOR_GIT_ROOT"/secp256k1-sys
 DEFAULT_VERSION_CODE=0_13
+DEFAULT_REV=6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d # libsecp256k1 v0.8.0
 DEFAULT_DEPEND_DIR="$SECP_SYS/depend"
 DEFAULT_SECP_REPO=https://github.com/bitcoin-core/secp256k1.git
 
@@ -34,7 +35,6 @@ while (( "$#" )); do
         ;;
     *)
         if [ -z "$SECP_REV" ]; then
-            echo "Using secp256k1 revision $SECP_REV."
             SECP_REV="$1"
         else
             echo "WARNING: ignoring unknown command-line argument $1"
@@ -44,9 +44,8 @@ while (( "$#" )); do
     shift
 done
 
-if [ -z "$SECP_REV" ]; then
-    echo "WARNING: No secp256k1 revision specified. Will use whatever we find at the git repo."
-fi
+: "${SECP_REV:=$DEFAULT_REV}"
+echo "Using secp256k1 revision $SECP_REV."
 echo
 
 # Check if we will do anything destructive.
@@ -99,18 +98,22 @@ popd
 echo "# This file was automatically created by $(basename "$0")" > ./secp256k1-HEAD-revision.txt
 echo "$SOURCE_REV" >> ./secp256k1-HEAD-revision.txt
 
+# The fork ships library sources and license files. Exclude upstream Git
+# metadata and CI workflows, matching the layout of the original vendored tree.
+rm -rf "$DIR/.github" "$DIR/.gitignore" "$DIR/.gitattributes"
+
 # Patch source files
 
 # To support compiling for WASM, we need to remove all methods that use malloc.
 # To compensate, the secp_context_create and _destroy methods are redefined in Rust.
-patch "$DIR/include/secp256k1.h" "./secp256k1.h.patch"
-patch "$DIR/src/secp256k1.c" "./secp256k1.c.patch"
-patch "$DIR/src/scratch.h" "./scratch.h.patch"
-patch "$DIR/src/scratch_impl.h" "./scratch_impl.h.patch"
-patch "$DIR/src/util.h" "./util.h.patch"
+patch --no-backup-if-mismatch "$DIR/include/secp256k1.h" "./secp256k1.h.patch"
+patch --no-backup-if-mismatch "$DIR/src/secp256k1.c" "./secp256k1.c.patch"
+patch --no-backup-if-mismatch "$DIR/src/scratch.h" "./scratch.h.patch"
+patch --no-backup-if-mismatch "$DIR/src/scratch_impl.h" "./scratch_impl.h.patch"
+patch --no-backup-if-mismatch "$DIR/src/util.h" "./util.h.patch"
 
 # Fix a linking error while cross-compiling to windowns with mingw
-patch "$DIR/contrib/lax_der_parsing.c" "./lax_der_parsing.c.patch"
+patch --no-backup-if-mismatch "$DIR/contrib/lax_der_parsing.c" "./lax_der_parsing.c.patch"
 
 # Prefix all methods with rustsecp and a version prefix
 find "$DIR" \

@@ -303,38 +303,14 @@ static int rustsecp256k1_v0_13_fe_impl_set_b32_limit(rustsecp256k1_v0_13_fe *r, 
 
 /** Convert a field element to a 32-byte big endian value. Requires the input to be normalized */
 static void rustsecp256k1_v0_13_fe_impl_get_b32(unsigned char *r, const rustsecp256k1_v0_13_fe *a) {
-    r[0] = (a->n[9] >> 14) & 0xff;
-    r[1] = (a->n[9] >> 6) & 0xff;
-    r[2] = ((a->n[9] & 0x3F) << 2) | ((a->n[8] >> 24) & 0x3);
-    r[3] = (a->n[8] >> 16) & 0xff;
-    r[4] = (a->n[8] >> 8) & 0xff;
-    r[5] = a->n[8] & 0xff;
-    r[6] = (a->n[7] >> 18) & 0xff;
-    r[7] = (a->n[7] >> 10) & 0xff;
-    r[8] = (a->n[7] >> 2) & 0xff;
-    r[9] = ((a->n[7] & 0x3) << 6) | ((a->n[6] >> 20) & 0x3f);
-    r[10] = (a->n[6] >> 12) & 0xff;
-    r[11] = (a->n[6] >> 4) & 0xff;
-    r[12] = ((a->n[6] & 0xf) << 4) | ((a->n[5] >> 22) & 0xf);
-    r[13] = (a->n[5] >> 14) & 0xff;
-    r[14] = (a->n[5] >> 6) & 0xff;
-    r[15] = ((a->n[5] & 0x3f) << 2) | ((a->n[4] >> 24) & 0x3);
-    r[16] = (a->n[4] >> 16) & 0xff;
-    r[17] = (a->n[4] >> 8) & 0xff;
-    r[18] = a->n[4] & 0xff;
-    r[19] = (a->n[3] >> 18) & 0xff;
-    r[20] = (a->n[3] >> 10) & 0xff;
-    r[21] = (a->n[3] >> 2) & 0xff;
-    r[22] = ((a->n[3] & 0x3) << 6) | ((a->n[2] >> 20) & 0x3f);
-    r[23] = (a->n[2] >> 12) & 0xff;
-    r[24] = (a->n[2] >> 4) & 0xff;
-    r[25] = ((a->n[2] & 0xf) << 4) | ((a->n[1] >> 22) & 0xf);
-    r[26] = (a->n[1] >> 14) & 0xff;
-    r[27] = (a->n[1] >> 6) & 0xff;
-    r[28] = ((a->n[1] & 0x3f) << 2) | ((a->n[0] >> 24) & 0x3);
-    r[29] = (a->n[0] >> 16) & 0xff;
-    r[30] = (a->n[0] >> 8) & 0xff;
-    r[31] = a->n[0] & 0xff;
+    rustsecp256k1_v0_13_write_be32(&r[0], (a->n[9] << 10) | (a->n[8] >> 16));
+    rustsecp256k1_v0_13_write_be32(&r[4], (a->n[8] << 16) | (a->n[7] >> 10));
+    rustsecp256k1_v0_13_write_be32(&r[8], (a->n[7] << 22) | (a->n[6] >> 4));
+    rustsecp256k1_v0_13_write_be32(&r[12], (a->n[6] << 28) | (a->n[5] << 2) | (a->n[4] >> 24));
+    rustsecp256k1_v0_13_write_be32(&r[16], (a->n[4] << 8) | (a->n[3] >> 18));
+    rustsecp256k1_v0_13_write_be32(&r[20], (a->n[3] << 14) | (a->n[2] >> 12));
+    rustsecp256k1_v0_13_write_be32(&r[24], (a->n[2] << 20) | (a->n[1] >> 6));
+    rustsecp256k1_v0_13_write_be32(&r[28], (a->n[1] << 26) | a->n[0]);
 }
 
 SECP256K1_INLINE static void rustsecp256k1_v0_13_fe_impl_negate_unchecked(rustsecp256k1_v0_13_fe *r, const rustsecp256k1_v0_13_fe *a, int m) {
@@ -1014,6 +990,7 @@ SECP256K1_INLINE static void rustsecp256k1_v0_13_fe_impl_sqr(rustsecp256k1_v0_13
 SECP256K1_INLINE static void rustsecp256k1_v0_13_fe_impl_cmov(rustsecp256k1_v0_13_fe *r, const rustsecp256k1_v0_13_fe *a, int flag) {
     uint32_t mask0, mask1;
     volatile int vflag = flag;
+    VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->n, sizeof(r->n));
     mask0 = vflag + ~((uint32_t)0);
     mask1 = ~mask0;
@@ -1097,6 +1074,7 @@ static SECP256K1_INLINE void rustsecp256k1_v0_13_fe_impl_half(rustsecp256k1_v0_1
 static SECP256K1_INLINE void rustsecp256k1_v0_13_fe_storage_cmov(rustsecp256k1_v0_13_fe_storage *r, const rustsecp256k1_v0_13_fe_storage *a, int flag) {
     uint32_t mask0, mask1;
     volatile int vflag = flag;
+    VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->n, sizeof(r->n));
     mask0 = vflag + ~((uint32_t)0);
     mask1 = ~mask0;

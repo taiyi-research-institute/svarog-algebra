@@ -19,10 +19,13 @@
 
 #define POINTS 32768
 
-static void help(char **argv) {
+static void help(const char *executable_path, int default_iters) {
     printf("Benchmark EC multiplication algorithms\n");
     printf("\n");
-    printf("Usage: %s <help|pippenger_wnaf|strauss_wnaf|simple>\n", argv[0]);
+    printf("The default number of iterations for each benchmark is %d. This can be\n", default_iters);
+    printf("customized using the SECP256K1_BENCH_ITERS environment variable.\n");
+    printf("\n");
+    printf("Usage: %s [args]\n", executable_path);
     printf("The output shows the number of multiplied and summed points right after the\n");
     printf("function name. The letter 'g' indicates that one of the points is the generator.\n");
     printf("The benchmarks are divided by the number of points.\n");
@@ -85,7 +88,7 @@ static void bench_ecmult_teardown_helper(bench_data* data, size_t* seckey_offset
             rustsecp256k1_v0_13_scalar_add(&sum_scalars, &sum_scalars, &s);
         }
     }
-    rustsecp256k1_v0_13_ecmult_gen(&data->ctx->ecmult_gen_ctx, &tmp, &sum_scalars);
+    rustsecp256k1_v0_13_ecmult_gen_gej(&data->ctx->ecmult_gen_ctx, &tmp, &sum_scalars);
     CHECK(rustsecp256k1_v0_13_gej_eq_var(&tmp, &sum_output));
 }
 
@@ -101,7 +104,7 @@ static void bench_ecmult_gen(void* arg, int iters) {
     int i;
 
     for (i = 0; i < iters; ++i) {
-        rustsecp256k1_v0_13_ecmult_gen(&data->ctx->ecmult_gen_ctx, &data->output[i], &data->scalars[(data->offset1+i) % POINTS]);
+        rustsecp256k1_v0_13_ecmult_gen_gej(&data->ctx->ecmult_gen_ctx, &data->output[i], &data->scalars[(data->offset1+i) % POINTS]);
     }
 }
 
@@ -256,7 +259,7 @@ static void bench_ecmult_multi_teardown(void* arg, int iters) {
     }
 }
 
-static void generate_scalar(uint32_t num, rustsecp256k1_v0_13_scalar* scalar) {
+static void generate_scalar(const rustsecp256k1_v0_13_context *ctx, uint32_t num, rustsecp256k1_v0_13_scalar* scalar) {
     rustsecp256k1_v0_13_sha256 sha256;
     unsigned char c[10] = {'e', 'c', 'm', 'u', 'l', 't', 0, 0, 0, 0};
     unsigned char buf[32];
@@ -266,8 +269,8 @@ static void generate_scalar(uint32_t num, rustsecp256k1_v0_13_scalar* scalar) {
     c[8] = num >> 16;
     c[9] = num >> 24;
     rustsecp256k1_v0_13_sha256_initialize(&sha256);
-    rustsecp256k1_v0_13_sha256_write(&sha256, c, sizeof(c));
-    rustsecp256k1_v0_13_sha256_finalize(&sha256, buf);
+    rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &sha256, c, sizeof(c));
+    rustsecp256k1_v0_13_sha256_finalize(rustsecp256k1_v0_13_get_hash_context(ctx), &sha256, buf);
     rustsecp256k1_v0_13_scalar_set_b32(scalar, buf, &overflow);
     CHECK(!overflow);
 }
@@ -308,7 +311,12 @@ int main(int argc, char **argv) {
     int i, p;
     size_t scratch_size;
 
-    int iters = get_iters(10000);
+    int default_iters = 10000;
+    int iters = get_iters(default_iters);
+    if (iters == 0) {
+        help(argv[0], default_iters);
+        return EXIT_FAILURE;
+    }
 
     data.ecmult_multi = rustsecp256k1_v0_13_ecmult_multi_var;
 
@@ -316,7 +324,7 @@ int main(int argc, char **argv) {
         if(have_flag(argc, argv, "-h")
            || have_flag(argc, argv, "--help")
            || have_flag(argc, argv, "help")) {
-            help(argv);
+            help(argv[0], default_iters);
             return EXIT_SUCCESS;
         } else if(have_flag(argc, argv, "pippenger_wnaf")) {
             printf("Using pippenger_wnaf:\n");
@@ -328,13 +336,13 @@ int main(int argc, char **argv) {
             printf("Using simple algorithm:\n");
         } else {
             fprintf(stderr, "%s: unrecognized argument '%s'.\n\n", argv[0], argv[1]);
-            help(argv);
+            help(argv[0], default_iters);
             return EXIT_FAILURE;
         }
     }
 
     data.ctx = rustsecp256k1_v0_13_context_create(SECP256K1_CONTEXT_NONE);
-    scratch_size = rustsecp256k1_v0_13_strauss_scratch_size(POINTS) + STRAUSS_SCRATCH_OBJECTS*16;
+    scratch_size = rustsecp256k1_v0_13_strauss_scratch_size(POINTS) + STRAUSS_SCRATCH_OBJECTS*ALIGNMENT;
     if (!have_flag(argc, argv, "simple")) {
         data.scratch = rustsecp256k1_v0_13_scratch_space_create(data.ctx, scratch_size);
     } else {
@@ -354,7 +362,7 @@ int main(int argc, char **argv) {
     rustsecp256k1_v0_13_gej_set_ge(&data.pubkeys_gej[0], &rustsecp256k1_v0_13_ge_const_g);
     rustsecp256k1_v0_13_scalar_set_int(&data.seckeys[0], 1);
     for (i = 0; i < POINTS; ++i) {
-        generate_scalar(i, &data.scalars[i]);
+        generate_scalar(data.ctx, i, &data.scalars[i]);
         if (i) {
             rustsecp256k1_v0_13_gej_double_var(&data.pubkeys_gej[i], &data.pubkeys_gej[i - 1], NULL);
             rustsecp256k1_v0_13_scalar_add(&data.seckeys[i], &data.seckeys[i - 1], &data.seckeys[i - 1]);
@@ -381,6 +389,8 @@ int main(int argc, char **argv) {
                 run_ecmult_multi_bench(&data, i << p, 1, iters);
             }
         }
+    } else {
+        printf("Skipping some benchmarks due to SECP256K1_BENCH_ITERS <= 2\n");
     }
 
     if (data.scratch != NULL) {

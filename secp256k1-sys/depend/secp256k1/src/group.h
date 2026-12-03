@@ -169,10 +169,12 @@ static void rustsecp256k1_v0_13_ge_to_storage(rustsecp256k1_v0_13_ge_storage *r,
 /** Convert a group element back from the storage type. */
 static void rustsecp256k1_v0_13_ge_from_storage(rustsecp256k1_v0_13_ge *r, const rustsecp256k1_v0_13_ge_storage *a);
 
-/** If flag is true, set *r equal to *a; otherwise leave it. Constant-time.  Both *r and *a must be initialized.*/
+/** If flag is 1, set *r equal to *a; if flag is 0, leave it. Constant-time.
+ * Both *r and *a must be initialized. Flag must be 0 or 1. */
 static void rustsecp256k1_v0_13_gej_cmov(rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_gej *a, int flag);
 
-/** If flag is true, set *r equal to *a; otherwise leave it. Constant-time.  Both *r and *a must be initialized.*/
+/** If flag is 1, set *r equal to *a; if flag is 0, leave it. Constant-time.
+ * Both *r and *a must be initialized. Flag must be 0 or 1. */
 static void rustsecp256k1_v0_13_ge_storage_cmov(rustsecp256k1_v0_13_ge_storage *r, const rustsecp256k1_v0_13_ge_storage *a, int flag);
 
 /** Rescale a jacobian point by b which must be non-zero. Constant-time. */

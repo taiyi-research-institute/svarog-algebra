@@ -1,6 +1,6 @@
 # svarog-secp256k1-sys
 
-本包是 `secp256k1-sys 0.13.0` 的 Svarog fork，自身版本从 `0.1.0` 开始。
+本包沿用 `secp256k1-sys 0.13.0` 的 Rust 接口。自 `0.1.2` 起，内嵌的 C 源码采用 [libsecp256k1 v0.8.0](https://github.com/bitcoin-core/secp256k1/releases/tag/v0.8.0)，提交为 `6e2c8bc4ecdc6e71dbe7a368f360d8d453ce435d`。
 上游项目为 [rust-bitcoin/rust-secp256k1](https://github.com/rust-bitcoin/rust-secp256k1/)。
 目录保留 `secp256k1-sys` 名称，crates.io 包名和 Rust 库名分别为
 `svarog-secp256k1-sys` 和 `svarog_secp256k1_sys`。
@@ -15,7 +15,7 @@
 
 这些结构体直接对应上游内部布局，升级上游时必须重新核对布局与编译配置。
 目前 Rust 声明使用 5×52 位域表示与 4×64 位标量表示。
-发布检查在宿主平台执行，不代表所有交叉编译目标都已经验证。
+C 编译时会核对 limb 宽度、六个类型的大小、对齐和字段偏移。使用 32 位 limb 的 C 后端无法与上述 Rust 布局混用。
 
 ## 符号隔离
 
@@ -26,13 +26,13 @@
 Rust 导出的回调也使用相同的 fork 前缀。
 
 该过程不改写已检入的 vendored 文件，也不在构建时下载代码。
-`tests/coexistence.rs` 在同一程序中调用官方 `0.13.0` 和本 fork，验证两者能共同链接并运行。
+`tests/coexistence.rs` 在同一程序中调用官方 `0.14.1` 和本 fork，验证生成器公钥与 Schnorr 签名一致。fork 保留旧版静态上下文和 32 字节 Schnorr 签名入口。
 FFI 对象和上下文分别归各自的库所有，不应跨库传递。
 
 ## 更新上游
 
 `Cargo.upstream.toml` 和 `README.orig.md` 保留上游资料，实际构建使用 `Cargo.toml`。
-`vendor-libsecp.sh` 默认保留上游 `0_13` 命名空间，并重新加入 Svarog 扩展头文件。
+从仓库根目录运行 `bash secp256k1-sys/vendor-libsecp.sh` 即按上述固定提交重建。脚本采用 `secp256k1-sys 0.14.1` 的六个 C 补丁，保留 fork 的 `0_13` 中间命名空间，并重新加入 Svarog 扩展头文件。
 更新时需指定明确的上游提交，检查所有补丁和 FFI 布局，再运行完整测试与共存测试。
 若改变上游 ABI 基线或 fork 的不兼容版本，需同步维护构建映射、Rust 链接名和 `links`。
 

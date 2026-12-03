@@ -4,7 +4,7 @@ use std::{
 };
 
 use curve_abstract::{TrCurve, TrPoint, TrScalar};
-use rand::Rng;
+use rand::RngExt;
 use rug::{Integer, ops::DivRounding};
 use svarog_secp256k1::Scalar;
 
@@ -98,7 +98,7 @@ pub fn test_vss_impl<C: TrCurve + 'static>() {
     use rand::seq::IteratorRandom;
     let mut omega_s: Vec<usize> = omega_k
         .iter()
-        .choose_multiple(rng, ns)
+        .sample(rng, ns)
         .into_iter()
         .cloned()
         .collect();
@@ -165,7 +165,7 @@ fn test0() {
         let ns = rng.random_range(th..=nk);
         let omega_s: HashSet<usize> = omega_k
             .iter()
-            .choose_multiple(&mut rng, ns)
+            .sample(&mut rng, ns)
             .into_iter()
             .cloned()
             .collect();

@@ -38,9 +38,12 @@
 #endif
 
 /** The number of entries a table with precomputed multiples needs to have. */
-#define ECMULT_TABLE_SIZE(w) (1L << ((w)-2))
+#define ECMULT_TABLE_SIZE(w) ((size_t)1 << ((w)-2))
 
-/** Double multiply: R = na*A + ng*G */
+/** Double multiply: R = na*A + ng*G
+ *
+ * Passing NULL as ng is equivalent to the zero scalar but a tiny bit faster.
+ */
 static void rustsecp256k1_v0_13_ecmult(rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_gej *a, const rustsecp256k1_v0_13_scalar *na, const rustsecp256k1_v0_13_scalar *ng);
 
 typedef int (rustsecp256k1_v0_13_ecmult_multi_callback)(rustsecp256k1_v0_13_scalar *sc, rustsecp256k1_v0_13_ge *pt, size_t idx, void *data);

@@ -28,7 +28,7 @@ static const rustsecp256k1_v0_13_scalar rustsecp256k1_v0_13_scalar_one = SECP256
 static const rustsecp256k1_v0_13_scalar rustsecp256k1_v0_13_scalar_zero = SECP256K1_SCALAR_CONST(0, 0, 0, 0, 0, 0, 0, 0);
 
 SECP256K1_INLINE static void rustsecp256k1_v0_13_scalar_clear(rustsecp256k1_v0_13_scalar *r) {
-    rustsecp256k1_v0_13_memclear(r, sizeof(rustsecp256k1_v0_13_scalar));
+    rustsecp256k1_v0_13_memclear_explicit(r, sizeof(rustsecp256k1_v0_13_scalar));
 }
 
 static int rustsecp256k1_v0_13_scalar_set_b32_seckey(rustsecp256k1_v0_13_scalar *r, const unsigned char *bin) {

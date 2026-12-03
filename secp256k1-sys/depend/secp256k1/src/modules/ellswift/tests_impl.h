@@ -7,6 +7,8 @@
 #define SECP256K1_MODULE_ELLSWIFT_TESTS_H
 
 #include "../../../include/secp256k1_ellswift.h"
+#include "../../unit_test.h"
+#include "../../util.h"
 
 struct ellswift_xswiftec_inv_test {
     int enc_bitmap;
@@ -176,10 +178,10 @@ static int ellswift_xdh_hash_x32(unsigned char *output, const unsigned char *x32
     return 1;
 }
 
-void run_ellswift_tests(void) {
-    int i = 0;
-    /* Test vectors. */
-    for (i = 0; (unsigned)i < sizeof(ellswift_xswiftec_inv_tests) / sizeof(ellswift_xswiftec_inv_tests[0]); ++i) {
+/* Run the test vectors for ellswift encoding */
+void ellswift_encoding_test_vectors_tests(void) {
+    int i;
+    for (i = 0; (unsigned)i < ARRAY_SIZE(ellswift_xswiftec_inv_tests); ++i) {
         const struct ellswift_xswiftec_inv_test *testcase = &ellswift_xswiftec_inv_tests[i];
         int c;
         for (c = 0; c < 8; ++c) {
@@ -194,7 +196,12 @@ void run_ellswift_tests(void) {
             }
         }
     }
-    for (i = 0; (unsigned)i < sizeof(ellswift_decode_tests) / sizeof(ellswift_decode_tests[0]); ++i) {
+}
+
+/* Run the test vectors for ellswift decoding */
+void ellswift_decoding_test_vectors_tests(void) {
+    int i;
+    for (i = 0; (unsigned)i < ARRAY_SIZE(ellswift_decode_tests); ++i) {
         const struct ellswift_decode_test *testcase = &ellswift_decode_tests[i];
         rustsecp256k1_v0_13_pubkey pubkey;
         rustsecp256k1_v0_13_ge ge;
@@ -206,7 +213,12 @@ void run_ellswift_tests(void) {
         CHECK(fe_equal(&testcase->x, &ge.x));
         CHECK(rustsecp256k1_v0_13_fe_is_odd(&ge.y) == testcase->odd_y);
     }
-    for (i = 0; (unsigned)i < sizeof(ellswift_xdh_tests_bip324) / sizeof(ellswift_xdh_tests_bip324[0]); ++i) {
+}
+
+/* Run the test vectors for ellswift expected xdh BIP324 shared secrets */
+void ellswift_xdh_test_vectors_tests(void) {
+    int i;
+    for (i = 0; (unsigned)i < ARRAY_SIZE(ellswift_xdh_tests_bip324); ++i) {
         const struct ellswift_xdh_test *test = &ellswift_xdh_tests_bip324[i];
         unsigned char shared_secret[32];
         int ret;
@@ -222,7 +234,11 @@ void run_ellswift_tests(void) {
         CHECK(ret);
         CHECK(rustsecp256k1_v0_13_memcmp_var(shared_secret, test->shared_secret, 32) == 0);
     }
-    /* Verify that rustsecp256k1_v0_13_ellswift_encode + decode roundtrips. */
+}
+
+/* Verify that rustsecp256k1_v0_13_ellswift_encode + decode roundtrips */
+void ellswift_encode_decode_roundtrip_tests(void) {
+    int i;
     for (i = 0; i < 1000 * COUNT; i++) {
         unsigned char rnd32[32];
         unsigned char ell64[64];
@@ -239,7 +255,11 @@ void run_ellswift_tests(void) {
         /* Compare with original. */
         CHECK(rustsecp256k1_v0_13_ge_eq_var(&g, &g2));
     }
-    /* Verify the behavior of rustsecp256k1_v0_13_ellswift_create */
+}
+
+/* Verify the behavior of rustsecp256k1_v0_13_ellswift_create */
+void ellswift_create_tests(void) {
+    int i;
     for (i = 0; i < 400 * COUNT; i++) {
         unsigned char auxrnd32[32], sec32[32];
         rustsecp256k1_v0_13_scalar sec;
@@ -261,7 +281,11 @@ void run_ellswift_tests(void) {
         rustsecp256k1_v0_13_ecmult(&res, NULL, &rustsecp256k1_v0_13_scalar_zero, &sec);
         CHECK(rustsecp256k1_v0_13_gej_eq_ge_var(&res, &dec));
     }
-    /* Verify that rustsecp256k1_v0_13_ellswift_xdh computes the right shared X coordinate. */
+}
+
+/* Verify that rustsecp256k1_v0_13_ellswift_xdh computes the right shared X coordinate */
+void ellswift_compute_shared_secret_tests(void) {
+    int i;
     for (i = 0; i < 800 * COUNT; i++) {
         unsigned char ell64[64], sec32[32], share32[32];
         rustsecp256k1_v0_13_scalar sec;
@@ -292,6 +316,10 @@ void run_ellswift_tests(void) {
         /* Compare. */
         CHECK(fe_equal(&res.x, &share_x));
     }
+}
+
+void ellswift_xdh_correctness_tests(void) {
+    int i;
     /* Verify the joint behavior of rustsecp256k1_v0_13_ellswift_xdh */
     for (i = 0; i < 200 * COUNT; i++) {
         unsigned char auxrnd32a[32], auxrnd32b[32], auxrnd32a_bad[32], auxrnd32b_bad[32];
@@ -402,35 +430,115 @@ void run_ellswift_tests(void) {
             CHECK(rustsecp256k1_v0_13_memcmp_var(share32_bad, share32b, 32) != 0);
         }
     }
-
-    /* Test hash initializers. */
-    {
-        rustsecp256k1_v0_13_sha256 sha, sha_optimized;
-        static const unsigned char encode_tag[] = {'s', 'e', 'c', 'p', '2', '5', '6', 'k', '1', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'e', 'n', 'c', 'o', 'd', 'e'};
-        static const unsigned char create_tag[] = {'s', 'e', 'c', 'p', '2', '5', '6', 'k', '1', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'c', 'r', 'e', 'a', 't', 'e'};
-        static const unsigned char bip324_tag[] = {'b', 'i', 'p', '3', '2', '4', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'x', 'o', 'n', 'l', 'y', '_', 'e', 'c', 'd', 'h'};
-
-        /* Check that hash initialized by
-         * rustsecp256k1_v0_13_ellswift_sha256_init_encode has the expected
-         * state. */
-        rustsecp256k1_v0_13_sha256_initialize_tagged(&sha, encode_tag, sizeof(encode_tag));
-        rustsecp256k1_v0_13_ellswift_sha256_init_encode(&sha_optimized);
-        test_sha256_eq(&sha, &sha_optimized);
-
-        /* Check that hash initialized by
-         * rustsecp256k1_v0_13_ellswift_sha256_init_create has the expected
-         * state. */
-        rustsecp256k1_v0_13_sha256_initialize_tagged(&sha, create_tag, sizeof(create_tag));
-        rustsecp256k1_v0_13_ellswift_sha256_init_create(&sha_optimized);
-        test_sha256_eq(&sha, &sha_optimized);
-
-        /* Check that hash initialized by
-         * rustsecp256k1_v0_13_ellswift_sha256_init_bip324 has the expected
-         * state. */
-        rustsecp256k1_v0_13_sha256_initialize_tagged(&sha, bip324_tag, sizeof(bip324_tag));
-        rustsecp256k1_v0_13_ellswift_sha256_init_bip324(&sha_optimized);
-        test_sha256_eq(&sha, &sha_optimized);
-    }
 }
+
+DEFINE_SHA256_TRANSFORM_PROBE(sha256_ellswift_xdh)
+void ellswift_xdh_ctx_sha256_tests(void) {
+    /* Check ctx-provided SHA256 compression override takes effect */
+    rustsecp256k1_v0_13_context *ctx = rustsecp256k1_v0_13_context_clone(CTX);
+    unsigned char out_default[65], out_custom[65];
+    const unsigned char skA[32] = {1}, skB[32] = {2};
+    unsigned char keyA[64], keyB[64], data[64] = {0};
+    rustsecp256k1_v0_13_ellswift_xdh_hash_function hash_fn;
+    int i;
+
+    CHECK(rustsecp256k1_v0_13_ellswift_create(ctx, keyA, skA, NULL));
+    CHECK(rustsecp256k1_v0_13_ellswift_create(ctx, keyB, skB, NULL));
+
+    for (i = 0; i < 2; i++) {
+        if (i == 0) {
+            hash_fn = rustsecp256k1_v0_13_ellswift_xdh_hash_function_bip324;
+        } else {
+            hash_fn = rustsecp256k1_v0_13_ellswift_xdh_hash_function_prefix;
+        }
+        /* Default behavior. No ctx-provided SHA256 compression */
+        CHECK(rustsecp256k1_v0_13_ellswift_xdh(ctx, out_default, keyA, keyB, skA, 0, hash_fn, data));
+        CHECK(!sha256_ellswift_xdh_called);
+
+        /* Override SHA256 compression directly, bypassing the ctx setter sanity checks */
+        ctx->hash_ctx.fn_sha256_compression = sha256_ellswift_xdh;
+        CHECK(rustsecp256k1_v0_13_ellswift_xdh(ctx, out_custom, keyA, keyB, skA, 0, hash_fn, data));
+        CHECK(sha256_ellswift_xdh_called);
+        /* Outputs must differ if custom compression was used */
+        CHECK(rustsecp256k1_v0_13_memcmp_var(out_default, out_custom, 32) != 0);
+
+        /* Restore defaults */
+        sha256_ellswift_xdh_called = 0;
+        rustsecp256k1_v0_13_context_set_sha256_compression(ctx, NULL);
+    }
+
+    rustsecp256k1_v0_13_context_destroy(ctx);
+}
+
+/* Test hash initializers */
+void ellswift_hash_init_tests(void) {
+    rustsecp256k1_v0_13_sha256 sha_optimized;
+    const rustsecp256k1_v0_13_hash_ctx *hash_ctx = rustsecp256k1_v0_13_get_hash_context(CTX);
+    /* "rustsecp256k1_v0_13_ellswift_encode" */
+    static const unsigned char encode_tag[] = {'s', 'e', 'c', 'p', '2', '5', '6', 'k', '1', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'e', 'n', 'c', 'o', 'd', 'e'};
+    /* "rustsecp256k1_v0_13_ellswift_create" */
+    static const unsigned char create_tag[] = {'s', 'e', 'c', 'p', '2', '5', '6', 'k', '1', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'c', 'r', 'e', 'a', 't', 'e'};
+    /* "bip324_ellswift_xonly_ecdh" */
+    static const unsigned char bip324_tag[] = {'b', 'i', 'p', '3', '2', '4', '_', 'e', 'l', 'l', 's', 'w', 'i', 'f', 't', '_', 'x', 'o', 'n', 'l', 'y', '_', 'e', 'c', 'd', 'h'};
+
+    /* Check that hash initialized by
+     * rustsecp256k1_v0_13_ellswift_sha256_init_encode has the expected
+     * state. */
+    rustsecp256k1_v0_13_ellswift_sha256_init_encode(&sha_optimized);
+    test_sha256_tag_midstate(hash_ctx, &sha_optimized, encode_tag, sizeof(encode_tag));
+
+    /* Check that hash initialized by
+     * rustsecp256k1_v0_13_ellswift_sha256_init_create has the expected
+     * state. */
+    rustsecp256k1_v0_13_ellswift_sha256_init_create(&sha_optimized);
+    test_sha256_tag_midstate(hash_ctx, &sha_optimized, create_tag, sizeof(create_tag));
+
+    /* Check that hash initialized by
+     * rustsecp256k1_v0_13_ellswift_sha256_init_bip324 has the expected
+     * state. */
+    rustsecp256k1_v0_13_ellswift_sha256_init_bip324(&sha_optimized);
+    test_sha256_tag_midstate(hash_ctx, &sha_optimized, bip324_tag, sizeof(bip324_tag));
+}
+
+void ellswift_xdh_bad_scalar_tests(void) {
+    unsigned char s_zero[32] = { 0 };
+    unsigned char s_overflow_minus1[32] = { 0 };
+    unsigned char s_overflow_plus1[32] = { 0 };
+    unsigned char s_good[32] = { 0 };
+    unsigned char ell_a64[64], ell_b64[64];
+    unsigned char output[32];
+    rustsecp256k1_v0_13_scalar rand_scalar;
+
+    testutil_random_scalar_order(&rand_scalar);
+    rustsecp256k1_v0_13_scalar_get_b32(s_good, &rand_scalar);
+
+    CHECK(rustsecp256k1_v0_13_ellswift_create(CTX, ell_a64, s_good, NULL) == 1);
+
+    testrand256_test(ell_b64);
+    testrand256_test(ell_b64 + 32);
+
+    memcpy(s_overflow_minus1, rustsecp256k1_v0_13_group_order_bytes, 32);
+    s_overflow_minus1[31] -= 1;
+    memcpy(s_overflow_plus1, rustsecp256k1_v0_13_group_order_bytes, 32);
+    s_overflow_plus1[31] += 1;
+    CHECK(rustsecp256k1_v0_13_ellswift_xdh(CTX, output, ell_a64, ell_b64, s_zero, 0, &ellswift_xdh_hash_x32, NULL) == 0);
+    CHECK(rustsecp256k1_v0_13_ellswift_xdh(CTX, output, ell_a64, ell_b64, rustsecp256k1_v0_13_group_order_bytes, 0, &ellswift_xdh_hash_x32, NULL) == 0);
+    CHECK(rustsecp256k1_v0_13_ellswift_xdh(CTX, output, ell_a64, ell_b64, s_overflow_plus1, 0, &ellswift_xdh_hash_x32, NULL) == 0);
+    CHECK(rustsecp256k1_v0_13_ellswift_xdh(CTX, output, ell_a64, ell_b64, s_overflow_minus1, 0, &ellswift_xdh_hash_x32, NULL) == 1);
+}
+
+/* --- Test registry --- */
+static const struct tf_test_entry tests_ellswift[] = {
+    CASE1(ellswift_encoding_test_vectors_tests),
+    CASE1(ellswift_decoding_test_vectors_tests),
+    CASE1(ellswift_xdh_test_vectors_tests),
+    CASE1(ellswift_encode_decode_roundtrip_tests),
+    CASE1(ellswift_create_tests),
+    CASE1(ellswift_compute_shared_secret_tests),
+    CASE1(ellswift_xdh_correctness_tests),
+    CASE1(ellswift_hash_init_tests),
+    CASE1(ellswift_xdh_bad_scalar_tests),
+    CASE1(ellswift_xdh_ctx_sha256_tests),
+};
 
 #endif

@@ -60,6 +60,7 @@
  * context_eq function. */
 struct rustsecp256k1_v0_13_context_struct {
     rustsecp256k1_v0_13_ecmult_gen_context ecmult_gen_ctx;
+    rustsecp256k1_v0_13_hash_ctx hash_ctx;
     rustsecp256k1_v0_13_callback illegal_callback;
     rustsecp256k1_v0_13_callback error_callback;
     int declassify;
@@ -67,12 +68,12 @@ struct rustsecp256k1_v0_13_context_struct {
 
 static const rustsecp256k1_v0_13_context rustsecp256k1_v0_13_context_static_ = {
     { 0 },
+    { rustsecp256k1_v0_13_sha256_transform },
     { rustsecp256k1_v0_13_default_illegal_callback_fn, 0 },
     { rustsecp256k1_v0_13_default_error_callback_fn, 0 },
     0
 };
 const rustsecp256k1_v0_13_context * const rustsecp256k1_v0_13_context_static = &rustsecp256k1_v0_13_context_static_;
-const rustsecp256k1_v0_13_context * const rustsecp256k1_v0_13_context_no_precomp = &rustsecp256k1_v0_13_context_static_;
 
 /* Helper function that determines if a context is proper, i.e., is not the static context or a copy thereof.
  *
@@ -129,10 +130,11 @@ rustsecp256k1_v0_13_context* rustsecp256k1_v0_13_context_preallocated_create(voi
     ret = (rustsecp256k1_v0_13_context*)prealloc;
     ret->illegal_callback = default_illegal_callback;
     ret->error_callback = default_error_callback;
+    rustsecp256k1_v0_13_hash_ctx_init(&ret->hash_ctx);
 
     /* Flags have been checked by rustsecp256k1_v0_13_context_preallocated_size. */
     VERIFY_CHECK((flags & SECP256K1_FLAGS_TYPE_MASK) == SECP256K1_FLAGS_TYPE_CONTEXT);
-    rustsecp256k1_v0_13_ecmult_gen_context_build(&ret->ecmult_gen_ctx);
+    rustsecp256k1_v0_13_ecmult_gen_context_build(&ret->ecmult_gen_ctx, &ret->hash_ctx);
     ret->declassify = !!(flags & SECP256K1_FLAGS_BIT_CONTEXT_DECLASSIFY);
 
     return ret;
@@ -184,6 +186,22 @@ void rustsecp256k1_v0_13_context_set_error_callback(rustsecp256k1_v0_13_context*
     ctx->error_callback.data = data;
 }
 
+void rustsecp256k1_v0_13_context_set_sha256_compression(rustsecp256k1_v0_13_context *ctx, rustsecp256k1_v0_13_sha256_compression_function fn_compression) {
+    VERIFY_CHECK(ctx != NULL);
+    ARG_CHECK_VOID(rustsecp256k1_v0_13_context_is_proper(ctx));
+    if (!fn_compression) { /* Reset hash context */
+        rustsecp256k1_v0_13_hash_ctx_init(&ctx->hash_ctx);
+        return;
+    }
+    /* Check and set */
+    ARG_CHECK_VOID(rustsecp256k1_v0_13_selftest_sha256(fn_compression));
+    ctx->hash_ctx.fn_sha256_compression = fn_compression;
+}
+
+static SECP256K1_INLINE const rustsecp256k1_v0_13_hash_ctx* rustsecp256k1_v0_13_get_hash_context(const rustsecp256k1_v0_13_context *ctx) {
+    return &ctx->hash_ctx;
+}
+
 /* Mark memory as no-longer-secret for the purpose of analysing constant-time behaviour
  *  of the software.
  */
@@ -222,7 +240,6 @@ int rustsecp256k1_v0_13_ec_pubkey_parse(const rustsecp256k1_v0_13_context* ctx, 
 int rustsecp256k1_v0_13_ec_pubkey_serialize(const rustsecp256k1_v0_13_context* ctx, unsigned char *output, size_t *outputlen, const rustsecp256k1_v0_13_pubkey* pubkey, unsigned int flags) {
     rustsecp256k1_v0_13_ge Q;
     size_t len;
-    int ret = 0;
 
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(outputlen != NULL);
@@ -234,12 +251,16 @@ int rustsecp256k1_v0_13_ec_pubkey_serialize(const rustsecp256k1_v0_13_context* c
     ARG_CHECK(pubkey != NULL);
     ARG_CHECK((flags & SECP256K1_FLAGS_TYPE_MASK) == SECP256K1_FLAGS_TYPE_COMPRESSION);
     if (rustsecp256k1_v0_13_pubkey_load(ctx, &Q, pubkey)) {
-        ret = rustsecp256k1_v0_13_eckey_pubkey_serialize(&Q, output, &len, !!(flags & SECP256K1_FLAGS_BIT_COMPRESSION));
-        if (ret) {
-            *outputlen = len;
+        if (flags & SECP256K1_FLAGS_BIT_COMPRESSION) {
+            rustsecp256k1_v0_13_eckey_pubkey_serialize33(&Q, output);
+            *outputlen = 33;
+        } else {
+            rustsecp256k1_v0_13_eckey_pubkey_serialize65(&Q, output);
+            *outputlen = 65;
         }
+        return 1;
     }
-    return ret;
+    return 0;
 }
 
 int rustsecp256k1_v0_13_ec_pubkey_cmp(const rustsecp256k1_v0_13_context* ctx, const rustsecp256k1_v0_13_pubkey* pubkey0, const rustsecp256k1_v0_13_pubkey* pubkey1) {
@@ -275,8 +296,13 @@ static int rustsecp256k1_v0_13_ec_pubkey_sort_cmp(const void* pk1, const void* p
 }
 
 int rustsecp256k1_v0_13_ec_pubkey_sort(const rustsecp256k1_v0_13_context* ctx, const rustsecp256k1_v0_13_pubkey **pubkeys, size_t n_pubkeys) {
+    size_t i;
+
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(pubkeys != NULL);
+    for (i = 0; i < n_pubkeys; i++) {
+        ARG_CHECK(pubkeys[i] != NULL);
+    }
 
     /* Suppress wrong warning (fixed in MSVC 19.33) */
     #if defined(_MSC_VER) && (_MSC_VER < 1933)
@@ -422,7 +448,7 @@ static SECP256K1_INLINE void buffer_append(unsigned char *buf, unsigned int *off
     *offset += len;
 }
 
-static int nonce_function_rfc6979(unsigned char *nonce32, const unsigned char *msg32, const unsigned char *key32, const unsigned char *algo16, void *data, unsigned int counter) {
+static int nonce_function_rfc6979_impl(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char *nonce32, const unsigned char *msg32, const unsigned char *key32, const unsigned char *algo16, void *data, unsigned int counter) {
    unsigned char keydata[112];
    unsigned int offset = 0;
    rustsecp256k1_v0_13_rfc6979_hmac_sha256 rng;
@@ -447,15 +473,20 @@ static int nonce_function_rfc6979(unsigned char *nonce32, const unsigned char *m
    if (algo16 != NULL) {
        buffer_append(keydata, &offset, algo16, 16);
    }
-   rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(&rng, keydata, offset);
-   for (i = 0; i <= counter; i++) {
-       rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(&rng, nonce32, 32);
+   rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(hash_ctx, &rng, keydata, offset);
+   for (i = 0; ; i++) {
+       rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(hash_ctx, &rng, nonce32, 32);
+       if (i == counter) break;
    }
    rustsecp256k1_v0_13_rfc6979_hmac_sha256_finalize(&rng);
 
-   rustsecp256k1_v0_13_memclear(keydata, sizeof(keydata));
+   rustsecp256k1_v0_13_memclear_explicit(keydata, sizeof(keydata));
    rustsecp256k1_v0_13_rfc6979_hmac_sha256_clear(&rng);
    return 1;
+}
+
+static int nonce_function_rfc6979(unsigned char *nonce32, const unsigned char *msg32, const unsigned char *key32, const unsigned char *algo16, void *data, unsigned int counter) {
+    return nonce_function_rfc6979_impl(rustsecp256k1_v0_13_get_hash_context(rustsecp256k1_v0_13_context_static), nonce32, msg32, key32, algo16, data, counter);
 }
 
 const rustsecp256k1_v0_13_nonce_function rustsecp256k1_v0_13_nonce_function_rfc6979 = nonce_function_rfc6979;
@@ -473,9 +504,6 @@ static int rustsecp256k1_v0_13_ecdsa_sign_inner(const rustsecp256k1_v0_13_contex
     if (recid) {
         *recid = 0;
     }
-    if (noncefp == NULL) {
-        noncefp = rustsecp256k1_v0_13_nonce_function_default;
-    }
 
     /* Fail if the secret key is invalid. */
     is_sec_valid = rustsecp256k1_v0_13_scalar_set_b32_seckey(&sec, seckey);
@@ -483,7 +511,14 @@ static int rustsecp256k1_v0_13_ecdsa_sign_inner(const rustsecp256k1_v0_13_contex
     rustsecp256k1_v0_13_scalar_set_b32(&msg, msg32, NULL);
     while (1) {
         int is_nonce_valid;
-        ret = !!noncefp(nonce32, msg32, seckey, NULL, (void*)noncedata, count);
+
+        if (noncefp == NULL || noncefp == rustsecp256k1_v0_13_nonce_function_rfc6979) {
+            /* Use ctx-aware function by default */
+            ret = nonce_function_rfc6979_impl(rustsecp256k1_v0_13_get_hash_context(ctx), nonce32, msg32, seckey, NULL, (void*)noncedata, count);
+        } else {
+            ret = !!noncefp(nonce32, msg32, seckey, NULL, (void*)noncedata, count);
+        }
+
         if (!ret) {
             break;
         }
@@ -504,7 +539,7 @@ static int rustsecp256k1_v0_13_ecdsa_sign_inner(const rustsecp256k1_v0_13_contex
      * seckey. As a result is_sec_valid is included in ret only after ret was
      * used as a branching variable. */
     ret &= is_sec_valid;
-    rustsecp256k1_v0_13_memclear(nonce32, sizeof(nonce32));
+    rustsecp256k1_v0_13_memclear_explicit(nonce32, sizeof(nonce32));
     rustsecp256k1_v0_13_scalar_clear(&msg);
     rustsecp256k1_v0_13_scalar_clear(&non);
     rustsecp256k1_v0_13_scalar_clear(&sec);
@@ -543,15 +578,12 @@ int rustsecp256k1_v0_13_ec_seckey_verify(const rustsecp256k1_v0_13_context* ctx,
 }
 
 static int rustsecp256k1_v0_13_ec_pubkey_create_helper(const rustsecp256k1_v0_13_ecmult_gen_context *ecmult_gen_ctx, rustsecp256k1_v0_13_scalar *seckey_scalar, rustsecp256k1_v0_13_ge *p, const unsigned char *seckey) {
-    rustsecp256k1_v0_13_gej pj;
     int ret;
 
     ret = rustsecp256k1_v0_13_scalar_set_b32_seckey(seckey_scalar, seckey);
     rustsecp256k1_v0_13_scalar_cmov(seckey_scalar, &rustsecp256k1_v0_13_scalar_one, !ret);
 
-    rustsecp256k1_v0_13_ecmult_gen(ecmult_gen_ctx, &pj, seckey_scalar);
-    rustsecp256k1_v0_13_ge_set_gej(p, &pj);
-    rustsecp256k1_v0_13_gej_clear(&pj);
+    rustsecp256k1_v0_13_ecmult_gen_ge(ecmult_gen_ctx, p, seckey_scalar);
     return ret;
 }
 
@@ -703,7 +735,7 @@ int rustsecp256k1_v0_13_context_randomize(rustsecp256k1_v0_13_context* ctx, cons
     ARG_CHECK(rustsecp256k1_v0_13_context_is_proper(ctx));
 
     if (rustsecp256k1_v0_13_ecmult_gen_context_is_built(&ctx->ecmult_gen_ctx)) {
-        rustsecp256k1_v0_13_ecmult_gen_blind(&ctx->ecmult_gen_ctx, seed32);
+        rustsecp256k1_v0_13_ecmult_gen_blind(&ctx->ecmult_gen_ctx, rustsecp256k1_v0_13_get_hash_context(ctx), seed32);
     }
     return 1;
 }
@@ -741,9 +773,9 @@ int rustsecp256k1_v0_13_tagged_sha256(const rustsecp256k1_v0_13_context* ctx, un
     ARG_CHECK(tag != NULL);
     ARG_CHECK(msg != NULL);
 
-    rustsecp256k1_v0_13_sha256_initialize_tagged(&sha, tag, taglen);
-    rustsecp256k1_v0_13_sha256_write(&sha, msg, msglen);
-    rustsecp256k1_v0_13_sha256_finalize(&sha, hash32);
+    rustsecp256k1_v0_13_sha256_initialize_tagged(rustsecp256k1_v0_13_get_hash_context(ctx), &sha, tag, taglen);
+    rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &sha, msg, msglen);
+    rustsecp256k1_v0_13_sha256_finalize(rustsecp256k1_v0_13_get_hash_context(ctx), &sha, hash32);
     rustsecp256k1_v0_13_sha256_clear(&sha);
     return 1;
 }
@@ -772,5 +804,8 @@ int rustsecp256k1_v0_13_tagged_sha256(const rustsecp256k1_v0_13_context* ctx, un
 # include "modules/ellswift/main_impl.h"
 #endif
 
-/* Svarog algebra: non-static wrappers for internal ge/gej/scalar/fe operations */
+#ifdef ENABLE_MODULE_SILENTPAYMENTS
+# include "modules/silentpayments/main_impl.h"
+#endif
+
 #include "svarog_algebra_impl.h"

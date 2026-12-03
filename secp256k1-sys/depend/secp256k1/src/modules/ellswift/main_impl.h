@@ -307,7 +307,7 @@ static int rustsecp256k1_v0_13_ellswift_xswiftec_inv_var(rustsecp256k1_v0_13_fe 
  * hasher is a SHA256 object to which an incrementing 4-byte counter is written to generate randomness.
  * Writing 13 bytes (4 bytes for counter, plus 9 bytes for the SHA256 padding) cannot cross a
  * 64-byte block size boundary (to make sure it only triggers a single SHA256 compression). */
-static void rustsecp256k1_v0_13_ellswift_prng(unsigned char* out32, const rustsecp256k1_v0_13_sha256 *hasher, uint32_t cnt) {
+static void rustsecp256k1_v0_13_ellswift_prng(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char* out32, const rustsecp256k1_v0_13_sha256 *hasher, uint32_t cnt) {
     rustsecp256k1_v0_13_sha256 hash = *hasher;
     unsigned char buf4[4];
 #ifdef VERIFY
@@ -317,8 +317,8 @@ static void rustsecp256k1_v0_13_ellswift_prng(unsigned char* out32, const rustse
     buf4[1] = cnt >> 8;
     buf4[2] = cnt >> 16;
     buf4[3] = cnt >> 24;
-    rustsecp256k1_v0_13_sha256_write(&hash, buf4, 4);
-    rustsecp256k1_v0_13_sha256_finalize(&hash, out32);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &hash, buf4, 4);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &hash, out32);
 
     /* Writing and finalizing together should trigger exactly one SHA256 compression. */
     VERIFY_CHECK(((hash.bytes) >> 6) == (blocks + 1));
@@ -330,7 +330,7 @@ static void rustsecp256k1_v0_13_ellswift_prng(unsigned char* out32, const rustse
  * needs encoding.
  *
  * hasher is a hasher in the rustsecp256k1_v0_13_ellswift_prng sense, with the same restrictions. */
-static void rustsecp256k1_v0_13_ellswift_xelligatorswift_var(unsigned char *u32, rustsecp256k1_v0_13_fe *t, const rustsecp256k1_v0_13_fe *x, const rustsecp256k1_v0_13_sha256 *hasher) {
+static void rustsecp256k1_v0_13_ellswift_xelligatorswift_var(const rustsecp256k1_v0_13_context *ctx, unsigned char *u32, rustsecp256k1_v0_13_fe *t, const rustsecp256k1_v0_13_fe *x, const rustsecp256k1_v0_13_sha256 *hasher) {
     /* Pool of 3-bit branch values. */
     unsigned char branch_hash[32];
     /* Number of 3-bit values in branch_hash left. */
@@ -346,14 +346,14 @@ static void rustsecp256k1_v0_13_ellswift_xelligatorswift_var(unsigned char *u32,
         rustsecp256k1_v0_13_fe u;
         /* If the pool of branch values is empty, populate it. */
         if (branches_left == 0) {
-            rustsecp256k1_v0_13_ellswift_prng(branch_hash, hasher, cnt++);
+            rustsecp256k1_v0_13_ellswift_prng(rustsecp256k1_v0_13_get_hash_context(ctx), branch_hash, hasher, cnt++);
             branches_left = 64;
         }
         /* Take a 3-bit branch value from the branch pool (top bit is discarded). */
         --branches_left;
         branch = (branch_hash[branches_left >> 1] >> ((branches_left & 1) << 2)) & 7;
         /* Compute a new u value by hashing. */
-        rustsecp256k1_v0_13_ellswift_prng(u32, hasher, cnt++);
+        rustsecp256k1_v0_13_ellswift_prng(rustsecp256k1_v0_13_get_hash_context(ctx), u32, hasher, cnt++);
         /* overflow is not a problem (we prefer uniform u32 over uniform u). */
         rustsecp256k1_v0_13_fe_set_b32_mod(&u, u32);
         /* Since u is the output of a hash, it should practically never be 0. We could apply the
@@ -372,8 +372,8 @@ static void rustsecp256k1_v0_13_ellswift_xelligatorswift_var(unsigned char *u32,
  * as input, and returns an encoding that matches the provided Y coordinate rather than a random
  * one.
  */
-static void rustsecp256k1_v0_13_ellswift_elligatorswift_var(unsigned char *u32, rustsecp256k1_v0_13_fe *t, const rustsecp256k1_v0_13_ge *p, const rustsecp256k1_v0_13_sha256 *hasher) {
-    rustsecp256k1_v0_13_ellswift_xelligatorswift_var(u32, t, &p->x, hasher);
+static void rustsecp256k1_v0_13_ellswift_elligatorswift_var(const rustsecp256k1_v0_13_context *ctx, unsigned char *u32, rustsecp256k1_v0_13_fe *t, const rustsecp256k1_v0_13_ge *p, const rustsecp256k1_v0_13_sha256 *hasher) {
+    rustsecp256k1_v0_13_ellswift_xelligatorswift_var(ctx, u32, t, &p->x, hasher);
     rustsecp256k1_v0_13_fe_normalize_var(t);
     if (rustsecp256k1_v0_13_fe_is_odd(t) != rustsecp256k1_v0_13_fe_is_odd(&p->y)) {
         rustsecp256k1_v0_13_fe_negate(t, t, 1);
@@ -383,17 +383,11 @@ static void rustsecp256k1_v0_13_ellswift_elligatorswift_var(unsigned char *u32, 
 
 /** Set hash state to the BIP340 tagged hash midstate for "rustsecp256k1_v0_13_ellswift_encode". */
 static void rustsecp256k1_v0_13_ellswift_sha256_init_encode(rustsecp256k1_v0_13_sha256* hash) {
-    rustsecp256k1_v0_13_sha256_initialize(hash);
-    hash->s[0] = 0xd1a6524bul;
-    hash->s[1] = 0x028594b3ul;
-    hash->s[2] = 0x96e42f4eul;
-    hash->s[3] = 0x1037a177ul;
-    hash->s[4] = 0x1b8fcb8bul;
-    hash->s[5] = 0x56023885ul;
-    hash->s[6] = 0x2560ede1ul;
-    hash->s[7] = 0xd626b715ul;
-
-    hash->bytes = 64;
+    static const uint32_t midstate[8] = {
+        0xd1a6524bul, 0x028594b3ul, 0x96e42f4eul, 0x1037a177ul,
+        0x1b8fcb8bul, 0x56023885ul, 0x2560ede1ul, 0xd626b715ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(hash, 64, midstate);
 }
 
 int rustsecp256k1_v0_13_ellswift_encode(const rustsecp256k1_v0_13_context *ctx, unsigned char *ell64, const rustsecp256k1_v0_13_pubkey *pubkey, const unsigned char *rnd32) {
@@ -406,24 +400,17 @@ int rustsecp256k1_v0_13_ellswift_encode(const rustsecp256k1_v0_13_context *ctx, 
     if (rustsecp256k1_v0_13_pubkey_load(ctx, &p, pubkey)) {
         rustsecp256k1_v0_13_fe t;
         unsigned char p64[64] = {0};
-        size_t ser_size;
-        int ser_ret;
         rustsecp256k1_v0_13_sha256 hash;
 
         /* Set up hasher state; the used RNG is H(pubkey || "\x00"*31 || rnd32 || cnt++), using
          * BIP340 tagged hash with tag "rustsecp256k1_v0_13_ellswift_encode". */
         rustsecp256k1_v0_13_ellswift_sha256_init_encode(&hash);
-        ser_ret = rustsecp256k1_v0_13_eckey_pubkey_serialize(&p, p64, &ser_size, 1);
-#ifdef VERIFY
-        VERIFY_CHECK(ser_ret && ser_size == 33);
-#else
-        (void)ser_ret;
-#endif
-        rustsecp256k1_v0_13_sha256_write(&hash, p64, sizeof(p64));
-        rustsecp256k1_v0_13_sha256_write(&hash, rnd32, 32);
+        rustsecp256k1_v0_13_eckey_pubkey_serialize33(&p, p64);
+        rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &hash, p64, sizeof(p64));
+        rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &hash, rnd32, 32);
 
         /* Compute ElligatorSwift encoding and construct output. */
-        rustsecp256k1_v0_13_ellswift_elligatorswift_var(ell64, &t, &p, &hash); /* puts u in ell64[0..32] */
+        rustsecp256k1_v0_13_ellswift_elligatorswift_var(ctx, ell64, &t, &p, &hash); /* puts u in ell64[0..32] */
         rustsecp256k1_v0_13_fe_get_b32(ell64 + 32, &t); /* puts t in ell64[32..64] */
         return 1;
     }
@@ -434,17 +421,11 @@ int rustsecp256k1_v0_13_ellswift_encode(const rustsecp256k1_v0_13_context *ctx, 
 
 /** Set hash state to the BIP340 tagged hash midstate for "rustsecp256k1_v0_13_ellswift_create". */
 static void rustsecp256k1_v0_13_ellswift_sha256_init_create(rustsecp256k1_v0_13_sha256* hash) {
-    rustsecp256k1_v0_13_sha256_initialize(hash);
-    hash->s[0] = 0xd29e1bf5ul;
-    hash->s[1] = 0xf7025f42ul;
-    hash->s[2] = 0x9b024773ul;
-    hash->s[3] = 0x094cb7d5ul;
-    hash->s[4] = 0xe59ed789ul;
-    hash->s[5] = 0x03bc9786ul;
-    hash->s[6] = 0x68335b35ul;
-    hash->s[7] = 0x4e363b53ul;
-
-    hash->bytes = 64;
+    static const uint32_t midstate[8] = {
+        0xd29e1bf5ul, 0xf7025f42ul, 0x9b024773ul, 0x094cb7d5ul,
+        0xe59ed789ul, 0x03bc9786ul, 0x68335b35ul, 0x4e363b53ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(hash, 64, midstate);
 }
 
 int rustsecp256k1_v0_13_ellswift_create(const rustsecp256k1_v0_13_context *ctx, unsigned char *ell64, const unsigned char *seckey32, const unsigned char *auxrnd32) {
@@ -468,20 +449,22 @@ int rustsecp256k1_v0_13_ellswift_create(const rustsecp256k1_v0_13_context *ctx, 
     rustsecp256k1_v0_13_fe_normalize_var(&p.x);
     rustsecp256k1_v0_13_fe_normalize_var(&p.y);
 
-    /* Set up hasher state. The used RNG is H(privkey || "\x00"*32 [|| auxrnd32] || cnt++),
+    /* Set up hasher state. The used RNG is H(seckey32 || "\x00"*32 [|| auxrnd32] || cnt++),
      * using BIP340 tagged hash with tag "rustsecp256k1_v0_13_ellswift_create". */
     rustsecp256k1_v0_13_ellswift_sha256_init_create(&hash);
-    rustsecp256k1_v0_13_sha256_write(&hash, seckey32, 32);
-    rustsecp256k1_v0_13_sha256_write(&hash, zero32, sizeof(zero32));
-    rustsecp256k1_v0_13_declassify(ctx, &hash, sizeof(hash)); /* private key is hashed now */
-    if (auxrnd32) rustsecp256k1_v0_13_sha256_write(&hash, auxrnd32, 32);
+    rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &hash, seckey32, 32);
+    rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &hash, zero32, sizeof(zero32));
+    /* Declassify only hash state. seckey32 has been hashed, but copy remains in the hash buffer */
+    rustsecp256k1_v0_13_declassify(ctx, &hash.s, sizeof(hash.s));
+    if (auxrnd32) rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_get_hash_context(ctx), &hash, auxrnd32, 32);
 
     /* Compute ElligatorSwift encoding and construct output. */
-    rustsecp256k1_v0_13_ellswift_elligatorswift_var(ell64, &t, &p, &hash); /* puts u in ell64[0..32] */
+    rustsecp256k1_v0_13_ellswift_elligatorswift_var(ctx, ell64, &t, &p, &hash); /* puts u in ell64[0..32] */
     rustsecp256k1_v0_13_fe_get_b32(ell64 + 32, &t); /* puts t in ell64[32..64] */
 
     rustsecp256k1_v0_13_memczero(ell64, 64, !ret);
     rustsecp256k1_v0_13_scalar_clear(&seckey_scalar);
+    rustsecp256k1_v0_13_sha256_clear(&hash);
 
     return ret;
 }
@@ -501,48 +484,50 @@ int rustsecp256k1_v0_13_ellswift_decode(const rustsecp256k1_v0_13_context *ctx, 
     return 1;
 }
 
-static int ellswift_xdh_hash_function_prefix(unsigned char *output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
+static int ellswift_xdh_hash_function_prefix_impl(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char *output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
     rustsecp256k1_v0_13_sha256 sha;
 
     rustsecp256k1_v0_13_sha256_initialize(&sha);
-    rustsecp256k1_v0_13_sha256_write(&sha, data, 64);
-    rustsecp256k1_v0_13_sha256_write(&sha, ell_a64, 64);
-    rustsecp256k1_v0_13_sha256_write(&sha, ell_b64, 64);
-    rustsecp256k1_v0_13_sha256_write(&sha, x32, 32);
-    rustsecp256k1_v0_13_sha256_finalize(&sha, output);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, data, 64);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, ell_a64, 64);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, ell_b64, 64);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, x32, 32);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha, output);
     rustsecp256k1_v0_13_sha256_clear(&sha);
 
     return 1;
 }
 
-/** Set hash state to the BIP340 tagged hash midstate for "bip324_ellswift_xonly_ecdh". */
-static void rustsecp256k1_v0_13_ellswift_sha256_init_bip324(rustsecp256k1_v0_13_sha256* hash) {
-    rustsecp256k1_v0_13_sha256_initialize(hash);
-    hash->s[0] = 0x8c12d730ul;
-    hash->s[1] = 0x827bd392ul;
-    hash->s[2] = 0x9e4fb2eeul;
-    hash->s[3] = 0x207b373eul;
-    hash->s[4] = 0x2292bd7aul;
-    hash->s[5] = 0xaa5441bcul;
-    hash->s[6] = 0x15c3779ful;
-    hash->s[7] = 0xcfb52549ul;
-
-    hash->bytes = 64;
+static int ellswift_xdh_hash_function_prefix(unsigned char *output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
+    return ellswift_xdh_hash_function_prefix_impl(rustsecp256k1_v0_13_get_hash_context(rustsecp256k1_v0_13_context_static), output, x32, ell_a64, ell_b64, data);
 }
 
-static int ellswift_xdh_hash_function_bip324(unsigned char* output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
+/** Set hash state to the BIP340 tagged hash midstate for "bip324_ellswift_xonly_ecdh". */
+static void rustsecp256k1_v0_13_ellswift_sha256_init_bip324(rustsecp256k1_v0_13_sha256* hash) {
+    static const uint32_t midstate[8] = {
+        0x8c12d730ul, 0x827bd392ul, 0x9e4fb2eeul, 0x207b373eul,
+        0x2292bd7aul, 0xaa5441bcul, 0x15c3779ful, 0xcfb52549ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(hash, 64, midstate);
+}
+
+static int ellswift_xdh_hash_function_bip324_impl(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char* output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
     rustsecp256k1_v0_13_sha256 sha;
 
     (void)data;
 
     rustsecp256k1_v0_13_ellswift_sha256_init_bip324(&sha);
-    rustsecp256k1_v0_13_sha256_write(&sha, ell_a64, 64);
-    rustsecp256k1_v0_13_sha256_write(&sha, ell_b64, 64);
-    rustsecp256k1_v0_13_sha256_write(&sha, x32, 32);
-    rustsecp256k1_v0_13_sha256_finalize(&sha, output);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, ell_a64, 64);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, ell_b64, 64);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, x32, 32);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha, output);
     rustsecp256k1_v0_13_sha256_clear(&sha);
 
     return 1;
+}
+
+static int ellswift_xdh_hash_function_bip324(unsigned char* output, const unsigned char *x32, const unsigned char *ell_a64, const unsigned char *ell_b64, void *data) {
+    return ellswift_xdh_hash_function_bip324_impl(rustsecp256k1_v0_13_get_hash_context(rustsecp256k1_v0_13_context_static), output, x32, ell_a64, ell_b64, data);
 }
 
 const rustsecp256k1_v0_13_ellswift_xdh_hash_function rustsecp256k1_v0_13_ellswift_xdh_hash_function_prefix = ellswift_xdh_hash_function_prefix;
@@ -571,7 +556,7 @@ int rustsecp256k1_v0_13_ellswift_xdh(const rustsecp256k1_v0_13_context *ctx, uns
 
     /* Load private key (using one if invalid). */
     rustsecp256k1_v0_13_scalar_set_b32(&s, seckey32, &overflow);
-    overflow = rustsecp256k1_v0_13_scalar_is_zero(&s);
+    overflow |= rustsecp256k1_v0_13_scalar_is_zero(&s);
     rustsecp256k1_v0_13_scalar_cmov(&s, &rustsecp256k1_v0_13_scalar_one, overflow);
 
     /* Compute shared X coordinate. */
@@ -579,10 +564,16 @@ int rustsecp256k1_v0_13_ellswift_xdh(const rustsecp256k1_v0_13_context *ctx, uns
     rustsecp256k1_v0_13_fe_normalize(&px);
     rustsecp256k1_v0_13_fe_get_b32(sx, &px);
 
-    /* Invoke hasher */
-    ret = hashfp(output, sx, ell_a64, ell_b64, data);
+    /* Invoke hasher. Use ctx-aware function by default */
+    if (hashfp == rustsecp256k1_v0_13_ellswift_xdh_hash_function_bip324) {
+        ret = ellswift_xdh_hash_function_bip324_impl(rustsecp256k1_v0_13_get_hash_context(ctx), output, sx, ell_a64, ell_b64, data);
+    } else if (hashfp == rustsecp256k1_v0_13_ellswift_xdh_hash_function_prefix) {
+        ret = ellswift_xdh_hash_function_prefix_impl(rustsecp256k1_v0_13_get_hash_context(ctx), output, sx, ell_a64, ell_b64, data);
+    } else {
+        ret = hashfp(output, sx, ell_a64, ell_b64, data);
+    }
 
-    rustsecp256k1_v0_13_memclear(sx, sizeof(sx));
+    rustsecp256k1_v0_13_memclear_explicit(sx, sizeof(sx));
     rustsecp256k1_v0_13_fe_clear(&px);
     rustsecp256k1_v0_13_scalar_clear(&s);
 

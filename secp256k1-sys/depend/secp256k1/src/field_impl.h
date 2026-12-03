@@ -19,7 +19,7 @@
 #endif
 
 SECP256K1_INLINE static void rustsecp256k1_v0_13_fe_clear(rustsecp256k1_v0_13_fe *a) {
-    rustsecp256k1_v0_13_memclear(a, sizeof(rustsecp256k1_v0_13_fe));
+    rustsecp256k1_v0_13_memclear_explicit(a, sizeof(rustsecp256k1_v0_13_fe));
 }
 
 SECP256K1_INLINE static int rustsecp256k1_v0_13_fe_equal(const rustsecp256k1_v0_13_fe *a, const rustsecp256k1_v0_13_fe *b) {
@@ -27,7 +27,7 @@ SECP256K1_INLINE static int rustsecp256k1_v0_13_fe_equal(const rustsecp256k1_v0_
     SECP256K1_FE_VERIFY(a);
     SECP256K1_FE_VERIFY(b);
     SECP256K1_FE_VERIFY_MAGNITUDE(a, 1);
-    SECP256K1_FE_VERIFY_MAGNITUDE(b, 31);
+    SECP256K1_FE_VERIFY_MAGNITUDE(b, 30);
 
     rustsecp256k1_v0_13_fe_negate(&na, a, 1);
     rustsecp256k1_v0_13_fe_add(&na, b);

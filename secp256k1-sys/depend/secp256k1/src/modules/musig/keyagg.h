@@ -27,6 +27,6 @@ typedef struct {
 
 static int rustsecp256k1_v0_13_keyagg_cache_load(const rustsecp256k1_v0_13_context* ctx, rustsecp256k1_v0_13_keyagg_cache_internal *cache_i, const rustsecp256k1_v0_13_musig_keyagg_cache *cache);
 
-static void rustsecp256k1_v0_13_musig_keyaggcoef(rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_keyagg_cache_internal *cache_i, rustsecp256k1_v0_13_ge *pk);
+static void rustsecp256k1_v0_13_musig_keyaggcoef(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_keyagg_cache_internal *cache_i, rustsecp256k1_v0_13_ge *pk);
 
 #endif

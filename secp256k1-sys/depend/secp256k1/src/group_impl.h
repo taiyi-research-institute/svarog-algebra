@@ -337,11 +337,11 @@ static void rustsecp256k1_v0_13_ge_set_infinity(rustsecp256k1_v0_13_ge *r) {
 }
 
 static void rustsecp256k1_v0_13_gej_clear(rustsecp256k1_v0_13_gej *r) {
-    rustsecp256k1_v0_13_memclear(r, sizeof(rustsecp256k1_v0_13_gej));
+    rustsecp256k1_v0_13_memclear_explicit(r, sizeof(rustsecp256k1_v0_13_gej));
 }
 
 static void rustsecp256k1_v0_13_ge_clear(rustsecp256k1_v0_13_ge *r) {
-    rustsecp256k1_v0_13_memclear(r, sizeof(rustsecp256k1_v0_13_ge));
+    rustsecp256k1_v0_13_memclear_explicit(r, sizeof(rustsecp256k1_v0_13_ge));
 }
 
 static int rustsecp256k1_v0_13_ge_set_xo_var(rustsecp256k1_v0_13_ge *r, const rustsecp256k1_v0_13_fe *x, int odd) {
@@ -898,6 +898,7 @@ static void rustsecp256k1_v0_13_ge_from_storage(rustsecp256k1_v0_13_ge *r, const
 static SECP256K1_INLINE void rustsecp256k1_v0_13_gej_cmov(rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_gej *a, int flag) {
     SECP256K1_GEJ_VERIFY(r);
     SECP256K1_GEJ_VERIFY(a);
+    VERIFY_CHECK(flag == 0 || flag == 1);
 
     rustsecp256k1_v0_13_fe_cmov(&r->x, &a->x, flag);
     rustsecp256k1_v0_13_fe_cmov(&r->y, &a->y, flag);
@@ -908,6 +909,7 @@ static SECP256K1_INLINE void rustsecp256k1_v0_13_gej_cmov(rustsecp256k1_v0_13_ge
 }
 
 static SECP256K1_INLINE void rustsecp256k1_v0_13_ge_storage_cmov(rustsecp256k1_v0_13_ge_storage *r, const rustsecp256k1_v0_13_ge_storage *a, int flag) {
+    VERIFY_CHECK(flag == 0 || flag == 1);
     rustsecp256k1_v0_13_fe_storage_cmov(&r->x, &a->x, flag);
     rustsecp256k1_v0_13_fe_storage_cmov(&r->y, &a->y, flag);
 }

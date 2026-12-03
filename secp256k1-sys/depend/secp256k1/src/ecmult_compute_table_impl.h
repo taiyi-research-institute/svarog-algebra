@@ -16,7 +16,7 @@
 static void rustsecp256k1_v0_13_ecmult_compute_table(rustsecp256k1_v0_13_ge_storage* table, int window_g, const rustsecp256k1_v0_13_gej* gen) {
     rustsecp256k1_v0_13_gej gj;
     rustsecp256k1_v0_13_ge ge, dgen;
-    int j;
+    size_t j;
 
     gj = *gen;
     rustsecp256k1_v0_13_ge_set_gej_var(&ge, &gj);

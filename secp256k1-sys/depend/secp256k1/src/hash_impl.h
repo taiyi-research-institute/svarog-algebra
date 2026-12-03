@@ -40,8 +40,15 @@ static void rustsecp256k1_v0_13_sha256_initialize(rustsecp256k1_v0_13_sha256 *ha
     hash->bytes = 0;
 }
 
+static void rustsecp256k1_v0_13_sha256_initialize_midstate(rustsecp256k1_v0_13_sha256 *hash, uint64_t bytes, const uint32_t state[8]) {
+    VERIFY_CHECK((bytes & 0x3F) == 0);
+    VERIFY_CHECK(state != NULL);
+    memcpy(hash->s, state, sizeof(hash->s));
+    hash->bytes = bytes;
+}
+
 /** Perform one SHA-256 transformation, processing 16 big endian 32-bit words. */
-static void rustsecp256k1_v0_13_sha256_transform(uint32_t* s, const unsigned char* buf) {
+static void rustsecp256k1_v0_13_sha256_transform_impl(uint32_t* s, const unsigned char* buf) {
     uint32_t a = s[0], b = s[1], c = s[2], d = s[3], e = s[4], f = s[5], g = s[6], h = s[7];
     uint32_t w0, w1, w2, w3, w4, w5, w6, w7, w8, w9, w10, w11, w12, w13, w14, w15;
 
@@ -123,26 +130,117 @@ static void rustsecp256k1_v0_13_sha256_transform(uint32_t* s, const unsigned cha
     s[7] += h;
 }
 
-static void rustsecp256k1_v0_13_sha256_write(rustsecp256k1_v0_13_sha256 *hash, const unsigned char *data, size_t len) {
+static void rustsecp256k1_v0_13_sha256_transform(uint32_t *state, const unsigned char *blocks64, size_t n_blocks) {
+    while (n_blocks--) {
+        rustsecp256k1_v0_13_sha256_transform_impl(state, blocks64);
+        blocks64 += 64;
+    }
+}
+
+/* Perform a smoke test on a supplied SHA256 compression function. */
+static int rustsecp256k1_v0_13_sha256_smoke_test(const rustsecp256k1_v0_13_sha256_compression_function fn_compression) {
+    rustsecp256k1_v0_13_hash_ctx ctx;
+    rustsecp256k1_v0_13_sha256 sha_msg, sha_accum;
+    unsigned char out[32];
+    size_t i, j;
+
+    /* SHA256 works on 64 byte blocks, rustsecp256k1_v0_13_sha256_write gives as many blocks
+     * at once to compression, so the count is what varies here. A SIMD implementation
+     * typically hashes four or eight at a time, then any left over one by one.
+     * These lengths cover every number from 1 to 9, which includes counts that
+     * divide evenly and counts leaving one, two or three over. */
+    static const size_t msg_lens[] = {
+        0, 1, 28,               /* Shorter than a block, so padding makes up the rest */
+        55, 56,                 /* Final 0x80 and 8 byte length fit in the last block, and don't */
+        64, 128, 192, 256, 320, /* 1 to 5 blocks */
+        384, 448, 512, 576      /* 6 to 9 blocks */
+    };
+    unsigned char msg[640]; /* Longest message, plus 64 for the shifted start */
+
+    /* Accumulated digest of every message, hashed with the built-in rustsecp256k1_v0_13_sha256_transform.
+     * Note: To regenerate set 'ctx.fn_sha256_compression = rustsecp256k1_v0_13_sha256_transform' below
+     * and print the sha_accum digest. */
+    static const unsigned char accum_expected[32] = {
+        0x22, 0x8E, 0x6A, 0x1F, 0x78, 0x02, 0x1B, 0xCF,
+        0x4E, 0xF4, 0xEA, 0xB3, 0x8A, 0x40, 0x69, 0xBF,
+        0x8D, 0xF3, 0x72, 0xAB, 0xE2, 0x11, 0x93, 0xA6,
+        0xE6, 0x46, 0x98, 0xBF, 0xD4, 0x3D, 0x19, 0x84,
+    };
+    /* The purpose of this VERIFY_CHECK is to make anyone aware that they
+     * should also change the size of msg_buf when changing the length of the
+     * longest message. */
+    VERIFY_CHECK(msg_lens[ARRAY_SIZE(msg_lens) - 1] == 576);
+
+    VERIFY_CHECK(fn_compression != NULL);
+    rustsecp256k1_v0_13_hash_ctx_init(&ctx);
+    ctx.fn_sha256_compression = fn_compression;
+    rustsecp256k1_v0_13_sha256_initialize(&sha_accum);
+
+    /* No two blocks of a message are equal, so a function that doesn't advance the block
+     * pointer gives a different digest. 251 is prime, so its repeats only line up with
+     * block starts every 251 blocks; wrapping at 256 would do so every 4. */
+    for (i = 0; i < sizeof(msg); i++) {
+        msg[i] = (unsigned char)(i % 251);
+    }
+
+    /* Each round starts one byte further along to check different alignments,
+     * rustsecp256k1_v0_13_sha256_write invokes compression directly on input >= 64 bytes */
+    for (i = 0; i < 64; i++) {
+        unsigned char *m = msg + i;
+        m[0] ^= 0xff; /* Changes the first byte, so every state after it changes too */
+        for (j = 0; j < ARRAY_SIZE(msg_lens); j++) {
+            rustsecp256k1_v0_13_sha256_initialize(&sha_msg);
+            rustsecp256k1_v0_13_sha256_write(&ctx, &sha_msg, m, msg_lens[j]);
+            rustsecp256k1_v0_13_sha256_finalize(&ctx, &sha_msg, out);
+            rustsecp256k1_v0_13_sha256_write(&ctx, &sha_accum, out, 32);
+        }
+        m[0] ^= 0xff; /* Reset first byte */
+    }
+
+    /* Compare against pre-computed accumulated digest */
+    rustsecp256k1_v0_13_sha256_finalize(&ctx, &sha_accum, out);
+    return rustsecp256k1_v0_13_memcmp_var(accum_expected, out, 32) == 0;
+}
+
+static void rustsecp256k1_v0_13_hash_ctx_init(rustsecp256k1_v0_13_hash_ctx *hash_ctx) {
+    VERIFY_CHECK(hash_ctx != NULL);
+    hash_ctx->fn_sha256_compression = rustsecp256k1_v0_13_sha256_transform;
+}
+
+static void rustsecp256k1_v0_13_sha256_write(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_sha256 *hash, const unsigned char *data, size_t len) {
+    size_t chunk_len;
     size_t bufsize = hash->bytes & 0x3F;
     hash->bytes += len;
     VERIFY_CHECK(hash->bytes >= len);
-    while (len >= 64 - bufsize) {
-        /* Fill the buffer, and process it. */
-        size_t chunk_len = 64 - bufsize;
+    VERIFY_CHECK(hash_ctx != NULL);
+    VERIFY_CHECK(hash_ctx->fn_sha256_compression != NULL);
+
+    /* If we exceed the 64-byte block size with this input, process it and wipe the buffer */
+    chunk_len = 64 - bufsize;
+    if (bufsize && len >= chunk_len) {
         memcpy(hash->buf + bufsize, data, chunk_len);
         data += chunk_len;
         len -= chunk_len;
-        rustsecp256k1_v0_13_sha256_transform(hash->s, hash->buf);
+        hash_ctx->fn_sha256_compression(hash->s, hash->buf, 1);
         bufsize = 0;
     }
+
+    /* If we still have data to process, invoke compression directly on the input */
+    if (len >= 64) {
+        const size_t n_blocks = len / 64;
+        const size_t advance = n_blocks * 64;
+        hash_ctx->fn_sha256_compression(hash->s, data, n_blocks);
+        data += advance;
+        len -= advance;
+    }
+
+    /* Fill the buffer with what remains */
     if (len) {
-        /* Fill the buffer with what remains. */
         memcpy(hash->buf + bufsize, data, len);
     }
 }
 
-static void rustsecp256k1_v0_13_sha256_finalize(rustsecp256k1_v0_13_sha256 *hash, unsigned char *out32) {
+static void rustsecp256k1_v0_13_sha256_finalize(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_sha256 *hash, unsigned char *out32) {
     static const unsigned char pad[64] = {0x80};
     unsigned char sizedesc[8];
     int i;
@@ -150,8 +248,8 @@ static void rustsecp256k1_v0_13_sha256_finalize(rustsecp256k1_v0_13_sha256 *hash
     VERIFY_CHECK(hash->bytes < ((uint64_t)1 << 61));
     rustsecp256k1_v0_13_write_be32(&sizedesc[0], hash->bytes >> 29);
     rustsecp256k1_v0_13_write_be32(&sizedesc[4], hash->bytes << 3);
-    rustsecp256k1_v0_13_sha256_write(hash, pad, 1 + ((119 - (hash->bytes % 64)) % 64));
-    rustsecp256k1_v0_13_sha256_write(hash, sizedesc, 8);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, hash, pad, 1 + ((119 - (hash->bytes % 64)) % 64));
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, hash, sizedesc, 8);
     for (i = 0; i < 8; i++) {
         rustsecp256k1_v0_13_write_be32(&out32[4*i], hash->s[i]);
         hash->s[i] = 0;
@@ -160,22 +258,22 @@ static void rustsecp256k1_v0_13_sha256_finalize(rustsecp256k1_v0_13_sha256 *hash
 
 /* Initializes a sha256 struct and writes the 64 byte string
  * SHA256(tag)||SHA256(tag) into it. */
-static void rustsecp256k1_v0_13_sha256_initialize_tagged(rustsecp256k1_v0_13_sha256 *hash, const unsigned char *tag, size_t taglen) {
+static void rustsecp256k1_v0_13_sha256_initialize_tagged(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_sha256 *hash, const unsigned char *tag, size_t taglen) {
     unsigned char buf[32];
     rustsecp256k1_v0_13_sha256_initialize(hash);
-    rustsecp256k1_v0_13_sha256_write(hash, tag, taglen);
-    rustsecp256k1_v0_13_sha256_finalize(hash, buf);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, hash, tag, taglen);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, hash, buf);
 
     rustsecp256k1_v0_13_sha256_initialize(hash);
-    rustsecp256k1_v0_13_sha256_write(hash, buf, 32);
-    rustsecp256k1_v0_13_sha256_write(hash, buf, 32);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, hash, buf, 32);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, hash, buf, 32);
 }
 
 static void rustsecp256k1_v0_13_sha256_clear(rustsecp256k1_v0_13_sha256 *hash) {
-    rustsecp256k1_v0_13_memclear(hash, sizeof(*hash));
+    rustsecp256k1_v0_13_memclear_explicit(hash, sizeof(*hash));
 }
 
-static void rustsecp256k1_v0_13_hmac_sha256_initialize(rustsecp256k1_v0_13_hmac_sha256 *hash, const unsigned char *key, size_t keylen) {
+static void rustsecp256k1_v0_13_hmac_sha256_initialize(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_hmac_sha256 *hash, const unsigned char *key, size_t keylen) {
     size_t n;
     unsigned char rkey[64];
     if (keylen <= sizeof(rkey)) {
@@ -184,8 +282,8 @@ static void rustsecp256k1_v0_13_hmac_sha256_initialize(rustsecp256k1_v0_13_hmac_
     } else {
         rustsecp256k1_v0_13_sha256 sha256;
         rustsecp256k1_v0_13_sha256_initialize(&sha256);
-        rustsecp256k1_v0_13_sha256_write(&sha256, key, keylen);
-        rustsecp256k1_v0_13_sha256_finalize(&sha256, rkey);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha256, key, keylen);
+        rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha256, rkey);
         memset(rkey + 32, 0, 32);
     }
 
@@ -193,33 +291,33 @@ static void rustsecp256k1_v0_13_hmac_sha256_initialize(rustsecp256k1_v0_13_hmac_
     for (n = 0; n < sizeof(rkey); n++) {
         rkey[n] ^= 0x5c;
     }
-    rustsecp256k1_v0_13_sha256_write(&hash->outer, rkey, sizeof(rkey));
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &hash->outer, rkey, sizeof(rkey));
 
     rustsecp256k1_v0_13_sha256_initialize(&hash->inner);
     for (n = 0; n < sizeof(rkey); n++) {
         rkey[n] ^= 0x5c ^ 0x36;
     }
-    rustsecp256k1_v0_13_sha256_write(&hash->inner, rkey, sizeof(rkey));
-    rustsecp256k1_v0_13_memclear(rkey, sizeof(rkey));
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &hash->inner, rkey, sizeof(rkey));
+    rustsecp256k1_v0_13_memclear_explicit(rkey, sizeof(rkey));
 }
 
-static void rustsecp256k1_v0_13_hmac_sha256_write(rustsecp256k1_v0_13_hmac_sha256 *hash, const unsigned char *data, size_t size) {
-    rustsecp256k1_v0_13_sha256_write(&hash->inner, data, size);
+static void rustsecp256k1_v0_13_hmac_sha256_write(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_hmac_sha256 *hash, const unsigned char *data, size_t size) {
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &hash->inner, data, size);
 }
 
-static void rustsecp256k1_v0_13_hmac_sha256_finalize(rustsecp256k1_v0_13_hmac_sha256 *hash, unsigned char *out32) {
+static void rustsecp256k1_v0_13_hmac_sha256_finalize(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_hmac_sha256 *hash, unsigned char *out32) {
     unsigned char temp[32];
-    rustsecp256k1_v0_13_sha256_finalize(&hash->inner, temp);
-    rustsecp256k1_v0_13_sha256_write(&hash->outer, temp, 32);
-    rustsecp256k1_v0_13_memclear(temp, sizeof(temp));
-    rustsecp256k1_v0_13_sha256_finalize(&hash->outer, out32);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &hash->inner, temp);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &hash->outer, temp, 32);
+    rustsecp256k1_v0_13_memclear_explicit(temp, sizeof(temp));
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &hash->outer, out32);
 }
 
 static void rustsecp256k1_v0_13_hmac_sha256_clear(rustsecp256k1_v0_13_hmac_sha256 *hash) {
-    rustsecp256k1_v0_13_memclear(hash, sizeof(*hash));
+    rustsecp256k1_v0_13_memclear_explicit(hash, sizeof(*hash));
 }
 
-static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(rustsecp256k1_v0_13_rfc6979_hmac_sha256 *rng, const unsigned char *key, size_t keylen) {
+static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_rfc6979_hmac_sha256 *rng, const unsigned char *key, size_t keylen) {
     rustsecp256k1_v0_13_hmac_sha256 hmac;
     static const unsigned char zero[1] = {0x00};
     static const unsigned char one[1] = {0x01};
@@ -228,47 +326,47 @@ static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_initialize(rustsecp256k1_v0_
     memset(rng->k, 0x00, 32); /* RFC6979 3.2.c. */
 
     /* RFC6979 3.2.d. */
-    rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, zero, 1);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, key, keylen);
-    rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->k);
-    rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-    rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->v);
+    rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, zero, 1);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, key, keylen);
+    rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->k);
+    rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+    rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
 
     /* RFC6979 3.2.f. */
-    rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, one, 1);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, key, keylen);
-    rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->k);
-    rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-    rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-    rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->v);
+    rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, one, 1);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, key, keylen);
+    rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->k);
+    rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+    rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+    rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
     rng->retry = 0;
 }
 
-static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(rustsecp256k1_v0_13_rfc6979_hmac_sha256 *rng, unsigned char *out, size_t outlen) {
+static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_generate(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_rfc6979_hmac_sha256 *rng, unsigned char *out, size_t outlen) {
     /* RFC6979 3.2.h. */
     static const unsigned char zero[1] = {0x00};
     if (rng->retry) {
         rustsecp256k1_v0_13_hmac_sha256 hmac;
-        rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-        rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-        rustsecp256k1_v0_13_hmac_sha256_write(&hmac, zero, 1);
-        rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->k);
-        rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-        rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-        rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->v);
+        rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+        rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+        rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, zero, 1);
+        rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->k);
+        rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+        rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+        rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
     }
 
     while (outlen > 0) {
         rustsecp256k1_v0_13_hmac_sha256 hmac;
-        int now = outlen;
-        rustsecp256k1_v0_13_hmac_sha256_initialize(&hmac, rng->k, 32);
-        rustsecp256k1_v0_13_hmac_sha256_write(&hmac, rng->v, 32);
-        rustsecp256k1_v0_13_hmac_sha256_finalize(&hmac, rng->v);
+        size_t now = outlen;
+        rustsecp256k1_v0_13_hmac_sha256_initialize(hash_ctx, &hmac, rng->k, 32);
+        rustsecp256k1_v0_13_hmac_sha256_write(hash_ctx, &hmac, rng->v, 32);
+        rustsecp256k1_v0_13_hmac_sha256_finalize(hash_ctx, &hmac, rng->v);
         if (now > 32) {
             now = 32;
         }
@@ -285,7 +383,7 @@ static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_finalize(rustsecp256k1_v0_13
 }
 
 static void rustsecp256k1_v0_13_rfc6979_hmac_sha256_clear(rustsecp256k1_v0_13_rfc6979_hmac_sha256 *rng) {
-    rustsecp256k1_v0_13_memclear(rng, sizeof(*rng));
+    rustsecp256k1_v0_13_memclear_explicit(rng, sizeof(*rng));
 }
 
 #undef Round

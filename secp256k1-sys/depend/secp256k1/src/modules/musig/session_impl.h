@@ -25,15 +25,8 @@ static void rustsecp256k1_v0_13_musig_ge_serialize_ext(unsigned char *out33, rus
     if (rustsecp256k1_v0_13_ge_is_infinity(ge)) {
         memset(out33, 0, 33);
     } else {
-        int ret;
-        size_t size = 33;
-        ret = rustsecp256k1_v0_13_eckey_pubkey_serialize(ge, out33, &size, 1);
-#ifdef VERIFY
         /* Serialize must succeed because the point is not at infinity */
-        VERIFY_CHECK(ret && size == 33);
-#else
-        (void) ret;
-#endif
+        rustsecp256k1_v0_13_eckey_pubkey_serialize33(ge, out33);
     }
 }
 
@@ -76,7 +69,8 @@ static int rustsecp256k1_v0_13_musig_secnonce_load(const rustsecp256k1_v0_13_con
     return 1;
 }
 
-/* If flag is true, invalidate the secnonce; otherwise leave it. Constant-time. */
+/* If flag is 1, invalidate the secnonce; if flag is 0, leave it.
+ * Constant-time. Flag must be 0 or 1. */
 static void rustsecp256k1_v0_13_musig_secnonce_invalidate(const rustsecp256k1_v0_13_context* ctx, rustsecp256k1_v0_13_musig_secnonce *secnonce, int flag) {
     rustsecp256k1_v0_13_memczero(secnonce->data, sizeof(secnonce->data), flag);
     /* The flag argument is usually classified. So, the line above makes the
@@ -224,15 +218,8 @@ int rustsecp256k1_v0_13_musig_pubnonce_serialize(const rustsecp256k1_v0_13_conte
         return 0;
     }
     for (i = 0; i < 2; i++) {
-        int ret;
-        size_t size = 33;
-        ret = rustsecp256k1_v0_13_eckey_pubkey_serialize(&ges[i], &out66[33*i], &size, 1);
-#ifdef VERIFY
         /* serialize must succeed because the point was just loaded */
-        VERIFY_CHECK(ret && size == 33);
-#else
-        (void) ret;
-#endif
+        rustsecp256k1_v0_13_eckey_pubkey_serialize33(&ges[i], &out66[33*i]);
     }
     return 1;
 }
@@ -302,54 +289,44 @@ int rustsecp256k1_v0_13_musig_partial_sig_serialize(const rustsecp256k1_v0_13_co
 }
 
 /* Write optional inputs into the hash */
-static void rustsecp256k1_v0_13_nonce_function_musig_helper(rustsecp256k1_v0_13_sha256 *sha, unsigned int prefix_size, const unsigned char *data, unsigned char len) {
+static void rustsecp256k1_v0_13_nonce_function_musig_helper(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_sha256 *sha, unsigned int prefix_size, const unsigned char *data, unsigned char len) {
     unsigned char zero[7] = { 0 };
     /* The spec requires length prefixes to be between 1 and 8 bytes
      * (inclusive) */
     VERIFY_CHECK(prefix_size >= 1 && prefix_size <= 8);
     /* Since the length of all input data fits in a byte, we can always pad the
      * length prefix with prefix_size - 1 zero bytes. */
-    rustsecp256k1_v0_13_sha256_write(sha, zero, prefix_size - 1);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, sha, zero, prefix_size - 1);
     if (data != NULL) {
-        rustsecp256k1_v0_13_sha256_write(sha, &len, 1);
-        rustsecp256k1_v0_13_sha256_write(sha, data, len);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, sha, &len, 1);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, sha, data, len);
     } else {
         len = 0;
-        rustsecp256k1_v0_13_sha256_write(sha, &len, 1);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, sha, &len, 1);
     }
 }
 
 /* Initializes SHA256 with fixed midstate. This midstate was computed by applying
  * SHA256 to SHA256("MuSig/aux")||SHA256("MuSig/aux"). */
 static void rustsecp256k1_v0_13_nonce_function_musig_sha256_tagged_aux(rustsecp256k1_v0_13_sha256 *sha) {
-    rustsecp256k1_v0_13_sha256_initialize(sha);
-    sha->s[0] = 0xa19e884bul;
-    sha->s[1] = 0xf463fe7eul;
-    sha->s[2] = 0x2f18f9a2ul;
-    sha->s[3] = 0xbeb0f9fful;
-    sha->s[4] = 0x0f37e8b0ul;
-    sha->s[5] = 0x06ebd26ful;
-    sha->s[6] = 0xe3b243d2ul;
-    sha->s[7] = 0x522fb150ul;
-    sha->bytes = 64;
+    static const uint32_t midstate[8] = {
+        0xa19e884bul, 0xf463fe7eul, 0x2f18f9a2ul, 0xbeb0f9fful,
+        0x0f37e8b0ul, 0x06ebd26ful, 0xe3b243d2ul, 0x522fb150ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(sha, 64, midstate);
 }
 
 /* Initializes SHA256 with fixed midstate. This midstate was computed by applying
  * SHA256 to SHA256("MuSig/nonce")||SHA256("MuSig/nonce"). */
 static void rustsecp256k1_v0_13_nonce_function_musig_sha256_tagged(rustsecp256k1_v0_13_sha256 *sha) {
-    rustsecp256k1_v0_13_sha256_initialize(sha);
-    sha->s[0] = 0x07101b64ul;
-    sha->s[1] = 0x18003414ul;
-    sha->s[2] = 0x0391bc43ul;
-    sha->s[3] = 0x0e6258eeul;
-    sha->s[4] = 0x29d26b72ul;
-    sha->s[5] = 0x8343937eul;
-    sha->s[6] = 0xb7a0a4fbul;
-    sha->s[7] = 0xff568a30ul;
-    sha->bytes = 64;
+    static const uint32_t midstate[8] = {
+        0x07101b64ul, 0x18003414ul, 0x0391bc43ul, 0x0e6258eeul,
+        0x29d26b72ul, 0x8343937eul, 0xb7a0a4fbul, 0xff568a30ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(sha, 64, midstate);
 }
 
-static void rustsecp256k1_v0_13_nonce_function_musig(rustsecp256k1_v0_13_scalar *k, const unsigned char *session_secrand, const unsigned char *msg32, const unsigned char *seckey32, const unsigned char *pk33, const unsigned char *agg_pk32, const unsigned char *extra_input32) {
+static void rustsecp256k1_v0_13_nonce_function_musig(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, rustsecp256k1_v0_13_scalar *k, const unsigned char *session_secrand, const unsigned char *msg32, const unsigned char *seckey32, const unsigned char *pk33, const unsigned char *agg_pk32, const unsigned char *extra_input32) {
     rustsecp256k1_v0_13_sha256 sha;
     unsigned char rand[32];
     unsigned char i;
@@ -357,8 +334,8 @@ static void rustsecp256k1_v0_13_nonce_function_musig(rustsecp256k1_v0_13_scalar 
 
     if (seckey32 != NULL) {
         rustsecp256k1_v0_13_nonce_function_musig_sha256_tagged_aux(&sha);
-        rustsecp256k1_v0_13_sha256_write(&sha, session_secrand, 32);
-        rustsecp256k1_v0_13_sha256_finalize(&sha, rand);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, session_secrand, 32);
+        rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha, rand);
         for (i = 0; i < 32; i++) {
             rand[i] ^= seckey32[i];
         }
@@ -367,28 +344,28 @@ static void rustsecp256k1_v0_13_nonce_function_musig(rustsecp256k1_v0_13_scalar 
     }
 
     rustsecp256k1_v0_13_nonce_function_musig_sha256_tagged(&sha);
-    rustsecp256k1_v0_13_sha256_write(&sha, rand, sizeof(rand));
-    rustsecp256k1_v0_13_nonce_function_musig_helper(&sha, 1, pk33, 33);
-    rustsecp256k1_v0_13_nonce_function_musig_helper(&sha, 1, agg_pk32, 32);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, rand, sizeof(rand));
+    rustsecp256k1_v0_13_nonce_function_musig_helper(hash_ctx, &sha, 1, pk33, 33);
+    rustsecp256k1_v0_13_nonce_function_musig_helper(hash_ctx, &sha, 1, agg_pk32, 32);
     msg_present = msg32 != NULL;
-    rustsecp256k1_v0_13_sha256_write(&sha, &msg_present, 1);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, &msg_present, 1);
     if (msg_present) {
-        rustsecp256k1_v0_13_nonce_function_musig_helper(&sha, 8, msg32, 32);
+        rustsecp256k1_v0_13_nonce_function_musig_helper(hash_ctx, &sha, 8, msg32, 32);
     }
-    rustsecp256k1_v0_13_nonce_function_musig_helper(&sha, 4, extra_input32, 32);
+    rustsecp256k1_v0_13_nonce_function_musig_helper(hash_ctx, &sha, 4, extra_input32, 32);
 
     for (i = 0; i < 2; i++) {
         unsigned char buf[32];
         rustsecp256k1_v0_13_sha256 sha_tmp = sha;
-        rustsecp256k1_v0_13_sha256_write(&sha_tmp, &i, 1);
-        rustsecp256k1_v0_13_sha256_finalize(&sha_tmp, buf);
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha_tmp, &i, 1);
+        rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha_tmp, buf);
         rustsecp256k1_v0_13_scalar_set_b32(&k[i], buf, NULL);
 
         /* Attempt to erase secret data */
-        rustsecp256k1_v0_13_memclear(buf, sizeof(buf));
+        rustsecp256k1_v0_13_memclear_explicit(buf, sizeof(buf));
         rustsecp256k1_v0_13_sha256_clear(&sha_tmp);
     }
-    rustsecp256k1_v0_13_memclear(rand, sizeof(rand));
+    rustsecp256k1_v0_13_memclear_explicit(rand, sizeof(rand));
     rustsecp256k1_v0_13_sha256_clear(&sha);
 }
 
@@ -398,11 +375,9 @@ static int rustsecp256k1_v0_13_musig_nonce_gen_internal(const rustsecp256k1_v0_1
     rustsecp256k1_v0_13_gej nonce_ptj[2];
     int i;
     unsigned char pk_ser[33];
-    size_t pk_ser_len = sizeof(pk_ser);
     unsigned char aggpk_ser[32];
     unsigned char *aggpk_ser_ptr = NULL;
     rustsecp256k1_v0_13_ge pk;
-    int pk_serialize_success;
     int ret = 1;
 
     ARG_CHECK(pubnonce != NULL);
@@ -429,17 +404,10 @@ static int rustsecp256k1_v0_13_musig_nonce_gen_internal(const rustsecp256k1_v0_1
     if (!rustsecp256k1_v0_13_pubkey_load(ctx, &pk, pubkey)) {
         return 0;
     }
-    pk_serialize_success = rustsecp256k1_v0_13_eckey_pubkey_serialize(&pk, pk_ser, &pk_ser_len, 1);
-
-#ifdef VERIFY
     /* A pubkey cannot be the point at infinity */
-    VERIFY_CHECK(pk_serialize_success);
-    VERIFY_CHECK(pk_ser_len == sizeof(pk_ser));
-#else
-    (void) pk_serialize_success;
-#endif
+    rustsecp256k1_v0_13_eckey_pubkey_serialize33(&pk, pk_ser);
 
-    rustsecp256k1_v0_13_nonce_function_musig(k, input_nonce, msg32, seckey, pk_ser, aggpk_ser_ptr, extra_input32);
+    rustsecp256k1_v0_13_nonce_function_musig(rustsecp256k1_v0_13_get_hash_context(ctx), k, input_nonce, msg32, seckey, pk_ser, aggpk_ser_ptr, extra_input32);
     VERIFY_CHECK(!rustsecp256k1_v0_13_scalar_is_zero(&k[0]));
     VERIFY_CHECK(!rustsecp256k1_v0_13_scalar_is_zero(&k[1]));
     rustsecp256k1_v0_13_musig_secnonce_save(secnonce, k, &pk);
@@ -447,7 +415,7 @@ static int rustsecp256k1_v0_13_musig_nonce_gen_internal(const rustsecp256k1_v0_1
 
     /* Compute pubnonce as two gejs */
     for (i = 0; i < 2; i++) {
-        rustsecp256k1_v0_13_ecmult_gen(&ctx->ecmult_gen_ctx, &nonce_ptj[i], &k[i]);
+        rustsecp256k1_v0_13_ecmult_gen_gej(&ctx->ecmult_gen_ctx, &nonce_ptj[i], &k[i]);
         rustsecp256k1_v0_13_scalar_clear(&k[i]);
     }
 
@@ -515,11 +483,9 @@ int rustsecp256k1_v0_13_musig_nonce_gen_counter(const rustsecp256k1_v0_13_contex
     (void) ret;
 #endif
 
-    if (!rustsecp256k1_v0_13_musig_nonce_gen_internal(ctx, secnonce, pubnonce, buf, seckey, &pubkey, msg32, keyagg_cache, extra_input32)) {
-        return 0;
-    }
-    rustsecp256k1_v0_13_memclear(seckey, sizeof(seckey));
-    return 1;
+    ret = rustsecp256k1_v0_13_musig_nonce_gen_internal(ctx, secnonce, pubnonce, buf, seckey, &pubkey, msg32, keyagg_cache, extra_input32);
+    rustsecp256k1_v0_13_memclear_explicit(seckey, sizeof(seckey));
+    return ret;
 }
 
 static int rustsecp256k1_v0_13_musig_sum_pubnonces(const rustsecp256k1_v0_13_context* ctx, rustsecp256k1_v0_13_gej *summed_pubnonces, const rustsecp256k1_v0_13_musig_pubnonce * const* pubnonces, size_t n_pubnonces) {
@@ -544,10 +510,15 @@ static int rustsecp256k1_v0_13_musig_sum_pubnonces(const rustsecp256k1_v0_13_con
 int rustsecp256k1_v0_13_musig_nonce_agg(const rustsecp256k1_v0_13_context* ctx, rustsecp256k1_v0_13_musig_aggnonce  *aggnonce, const rustsecp256k1_v0_13_musig_pubnonce * const* pubnonces, size_t n_pubnonces) {
     rustsecp256k1_v0_13_gej aggnonce_ptsj[2];
     rustsecp256k1_v0_13_ge aggnonce_pts[2];
+    size_t i;
+
     VERIFY_CHECK(ctx != NULL);
     ARG_CHECK(aggnonce != NULL);
     ARG_CHECK(pubnonces != NULL);
     ARG_CHECK(n_pubnonces > 0);
+    for (i = 0; i < n_pubnonces; i++) {
+        ARG_CHECK(pubnonces[i] != NULL);
+    }
 
     if (!rustsecp256k1_v0_13_musig_sum_pubnonces(ctx, aggnonce_ptsj, pubnonces, n_pubnonces)) {
         return 0;
@@ -560,20 +531,15 @@ int rustsecp256k1_v0_13_musig_nonce_agg(const rustsecp256k1_v0_13_context* ctx, 
 /* Initializes SHA256 with fixed midstate. This midstate was computed by applying
  * SHA256 to SHA256("MuSig/noncecoef")||SHA256("MuSig/noncecoef"). */
 static void rustsecp256k1_v0_13_musig_compute_noncehash_sha256_tagged(rustsecp256k1_v0_13_sha256 *sha) {
-    rustsecp256k1_v0_13_sha256_initialize(sha);
-    sha->s[0] = 0x2c7d5a45ul;
-    sha->s[1] = 0x06bf7e53ul;
-    sha->s[2] = 0x89be68a6ul;
-    sha->s[3] = 0x971254c0ul;
-    sha->s[4] = 0x60ac12d2ul;
-    sha->s[5] = 0x72846dcdul;
-    sha->s[6] = 0x6c81212ful;
-    sha->s[7] = 0xde7a2500ul;
-    sha->bytes = 64;
+    static const uint32_t midstate[8] = {
+        0x2c7d5a45ul, 0x06bf7e53ul, 0x89be68a6ul, 0x971254c0ul,
+        0x60ac12d2ul, 0x72846dcdul, 0x6c81212ful, 0xde7a2500ul
+    };
+    rustsecp256k1_v0_13_sha256_initialize_midstate(sha, 64, midstate);
 }
 
 /* tagged_hash(aggnonce[0], aggnonce[1], agg_pk, msg) */
-static void rustsecp256k1_v0_13_musig_compute_noncehash(unsigned char *noncehash, rustsecp256k1_v0_13_ge *aggnonce, const unsigned char *agg_pk32, const unsigned char *msg) {
+static void rustsecp256k1_v0_13_musig_compute_noncehash(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char *noncehash, rustsecp256k1_v0_13_ge *aggnonce, const unsigned char *agg_pk32, const unsigned char *msg) {
     unsigned char buf[33];
     rustsecp256k1_v0_13_sha256 sha;
     int i;
@@ -581,11 +547,11 @@ static void rustsecp256k1_v0_13_musig_compute_noncehash(unsigned char *noncehash
     rustsecp256k1_v0_13_musig_compute_noncehash_sha256_tagged(&sha);
     for (i = 0; i < 2; i++) {
         rustsecp256k1_v0_13_musig_ge_serialize_ext(buf, &aggnonce[i]);
-        rustsecp256k1_v0_13_sha256_write(&sha, buf, sizeof(buf));
+        rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, buf, sizeof(buf));
     }
-    rustsecp256k1_v0_13_sha256_write(&sha, agg_pk32, 32);
-    rustsecp256k1_v0_13_sha256_write(&sha, msg, 32);
-    rustsecp256k1_v0_13_sha256_finalize(&sha, noncehash);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, agg_pk32, 32);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, msg, 32);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha, noncehash);
 }
 
 /* out_nonce = nonce_pts[0] + b*nonce_pts[1] */
@@ -597,12 +563,12 @@ static void rustsecp256k1_v0_13_effective_nonce(rustsecp256k1_v0_13_gej *out_non
     rustsecp256k1_v0_13_gej_add_ge_var(out_nonce, out_nonce, &nonce_pts[0], NULL);
 }
 
-static void rustsecp256k1_v0_13_musig_nonce_process_internal(int *fin_nonce_parity, unsigned char *fin_nonce, rustsecp256k1_v0_13_scalar *b, rustsecp256k1_v0_13_ge *aggnonce_pts, const unsigned char *agg_pk32, const unsigned char *msg) {
+static void rustsecp256k1_v0_13_musig_nonce_process_internal(const rustsecp256k1_v0_13_context *ctx, int *fin_nonce_parity, unsigned char *fin_nonce, rustsecp256k1_v0_13_scalar *b, rustsecp256k1_v0_13_ge *aggnonce_pts, const unsigned char *agg_pk32, const unsigned char *msg) {
     unsigned char noncehash[32];
     rustsecp256k1_v0_13_ge fin_nonce_pt;
     rustsecp256k1_v0_13_gej fin_nonce_ptj;
 
-    rustsecp256k1_v0_13_musig_compute_noncehash(noncehash, aggnonce_pts, agg_pk32, msg);
+    rustsecp256k1_v0_13_musig_compute_noncehash(rustsecp256k1_v0_13_get_hash_context(ctx), noncehash, aggnonce_pts, agg_pk32, msg);
     rustsecp256k1_v0_13_scalar_set_b32(b, noncehash, NULL);
     /* fin_nonce = aggnonce_pts[0] + b*aggnonce_pts[1] */
     rustsecp256k1_v0_13_effective_nonce(&fin_nonce_ptj, aggnonce_pts, b);
@@ -639,8 +605,8 @@ int rustsecp256k1_v0_13_musig_nonce_process(const rustsecp256k1_v0_13_context* c
         return 0;
     }
 
-    rustsecp256k1_v0_13_musig_nonce_process_internal(&session_i.fin_nonce_parity, fin_nonce, &session_i.noncecoef, aggnonce_pts, agg_pk32, msg32);
-    rustsecp256k1_v0_13_schnorrsig_challenge(&session_i.challenge, fin_nonce, msg32, 32, agg_pk32);
+    rustsecp256k1_v0_13_musig_nonce_process_internal(ctx, &session_i.fin_nonce_parity, fin_nonce, &session_i.noncecoef, aggnonce_pts, agg_pk32, msg32);
+    rustsecp256k1_v0_13_schnorrsig_challenge(rustsecp256k1_v0_13_get_hash_context(ctx), &session_i.challenge, fin_nonce, msg32, 32, agg_pk32);
 
     /* If there is a tweak then set `challenge` times `tweak` to the `s`-part.*/
     rustsecp256k1_v0_13_scalar_set_int(&session_i.s_part, 0);
@@ -679,7 +645,7 @@ int rustsecp256k1_v0_13_musig_partial_sign(const rustsecp256k1_v0_13_context* ct
     ret = rustsecp256k1_v0_13_musig_secnonce_load(ctx, k, &pk, secnonce);
     /* Set nonce to zero to avoid nonce reuse. This will cause subsequent calls
      * of this function to fail */
-    memset(secnonce, 0, sizeof(*secnonce));
+    rustsecp256k1_v0_13_memzero_explicit(secnonce, sizeof(*secnonce));
     if (!ret) {
         rustsecp256k1_v0_13_musig_partial_sign_clear(&sk, k);
         return 0;
@@ -710,7 +676,7 @@ int rustsecp256k1_v0_13_musig_partial_sign(const rustsecp256k1_v0_13_context* ct
     }
 
     /* Multiply KeyAgg coefficient */
-    rustsecp256k1_v0_13_musig_keyaggcoef(&mu, &cache_i, &pk);
+    rustsecp256k1_v0_13_musig_keyaggcoef(rustsecp256k1_v0_13_get_hash_context(ctx), &mu, &cache_i, &pk);
     rustsecp256k1_v0_13_scalar_mul(&sk, &sk, &mu);
 
     if (!rustsecp256k1_v0_13_musig_session_load(ctx, &session_i, session)) {
@@ -770,7 +736,7 @@ int rustsecp256k1_v0_13_musig_partial_sig_verify(const rustsecp256k1_v0_13_conte
     /* Multiplying the challenge by the KeyAgg coefficient is equivalent
      * to multiplying the signer's public key by the coefficient, except
      * much easier to do. */
-    rustsecp256k1_v0_13_musig_keyaggcoef(&mu, &cache_i, &pkp);
+    rustsecp256k1_v0_13_musig_keyaggcoef(rustsecp256k1_v0_13_get_hash_context(ctx), &mu, &cache_i, &pkp);
     rustsecp256k1_v0_13_scalar_mul(&e, &session_i.challenge, &mu);
 
     /* Negate e if rustsecp256k1_v0_13_fe_is_odd(&cache_i.pk.y)) XOR cache_i.parity_acc.
@@ -805,6 +771,9 @@ int rustsecp256k1_v0_13_musig_partial_sig_agg(const rustsecp256k1_v0_13_context*
     ARG_CHECK(session != NULL);
     ARG_CHECK(partial_sigs != NULL);
     ARG_CHECK(n_sigs > 0);
+    for (i = 0; i < n_sigs; i++) {
+        ARG_CHECK(partial_sigs[i] != NULL);
+    }
 
     if (!rustsecp256k1_v0_13_musig_session_load(ctx, &session_i, session)) {
         return 0;

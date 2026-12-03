@@ -41,7 +41,8 @@ SECP256K1_INLINE static void rustsecp256k1_v0_13_scalar_set_int(rustsecp256k1_v0
 SECP256K1_INLINE static uint32_t rustsecp256k1_v0_13_scalar_get_bits_limb32(const rustsecp256k1_v0_13_scalar *a, unsigned int offset, unsigned int count) {
     SECP256K1_SCALAR_VERIFY(a);
     VERIFY_CHECK(count > 0 && count <= 32);
-    VERIFY_CHECK((offset + count - 1) >> 6 == offset >> 6);
+    VERIFY_CHECK(offset <= 256 - count);
+    VERIFY_CHECK((offset + count - 1) >> 5 == offset >> 5);
 
     return (a->d[offset >> 6] >> (offset & 0x3F)) & (0xFFFFFFFF >> (32 - count));
 }
@@ -49,12 +50,13 @@ SECP256K1_INLINE static uint32_t rustsecp256k1_v0_13_scalar_get_bits_limb32(cons
 SECP256K1_INLINE static uint32_t rustsecp256k1_v0_13_scalar_get_bits_var(const rustsecp256k1_v0_13_scalar *a, unsigned int offset, unsigned int count) {
     SECP256K1_SCALAR_VERIFY(a);
     VERIFY_CHECK(count > 0 && count <= 32);
-    VERIFY_CHECK(offset + count <= 256);
+    VERIFY_CHECK(offset <= 256 - count);
 
     if ((offset + count - 1) >> 6 == offset >> 6) {
-        return rustsecp256k1_v0_13_scalar_get_bits_limb32(a, offset, count);
+        return (a->d[offset >> 6] >> (offset & 0x3F)) & (0xFFFFFFFF >> (32 - count));
     } else {
         VERIFY_CHECK((offset >> 6) + 1 < 4);
+        VERIFY_CHECK((offset & 0x3F) > 0);
         return ((a->d[offset >> 6] >> (offset & 0x3F)) | (a->d[(offset >> 6) + 1] << (64 - (offset & 0x3F)))) & (0xFFFFFFFF >> (32 - count));
     }
 }
@@ -120,6 +122,7 @@ static int rustsecp256k1_v0_13_scalar_add(rustsecp256k1_v0_13_scalar *r, const r
 static void rustsecp256k1_v0_13_scalar_cadd_bit(rustsecp256k1_v0_13_scalar *r, unsigned int bit, int flag) {
     rustsecp256k1_v0_13_uint128 t;
     volatile int vflag = flag;
+    VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_SCALAR_VERIFY(r);
     VERIFY_CHECK(bit < 256);
 
@@ -259,6 +262,7 @@ static int rustsecp256k1_v0_13_scalar_cond_negate(rustsecp256k1_v0_13_scalar *r,
     uint64_t mask = -vflag;
     uint64_t nonzero = (rustsecp256k1_v0_13_scalar_is_zero(r) != 0) - 1;
     rustsecp256k1_v0_13_uint128 t;
+    VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_SCALAR_VERIFY(r);
 
     rustsecp256k1_v0_13_u128_from_u64(&t, r->d[0] ^ mask);
@@ -911,6 +915,7 @@ SECP256K1_INLINE static void rustsecp256k1_v0_13_scalar_mul_shift_var(rustsecp25
 static SECP256K1_INLINE void rustsecp256k1_v0_13_scalar_cmov(rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_scalar *a, int flag) {
     uint64_t mask0, mask1;
     volatile int vflag = flag;
+    VERIFY_CHECK(flag == 0 || flag == 1);
     SECP256K1_SCALAR_VERIFY(a);
     SECP256K1_CHECKMEM_CHECK_VERIFY(r->d, sizeof(r->d));
 

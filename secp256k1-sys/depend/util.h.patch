@@ -1,6 +1,4 @@
-14d13
-< #include <stdio.h>
-22,41d20
+27,46d26
 < /* Debug helper for printing arrays of unsigned char. */
 < #define PRINT_BUF(buf, len) do { \
 <     printf("%s[%lu] = ", #buf, (unsigned long)len); \
@@ -21,7 +19,7 @@
 <     printf("\n}\n");
 < }
 < 
-148,152c127,129
+173,177c153,155
 <     void *ret = malloc(size);
 <     if (ret == NULL) {
 <         secp256k1_callback_call(cb, "Out of memory");

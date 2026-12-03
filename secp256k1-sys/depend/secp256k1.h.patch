@@ -1,24 +1,12 @@
-245d244
-< SECP256K1_API const secp256k1_context * const secp256k1_context_static;
-248,249d246
-< SECP256K1_API const secp256k1_context * const secp256k1_context_no_precomp
-< SECP256K1_DEPRECATED("Use secp256k1_context_static instead");
-295,298d291
-< SECP256K1_API secp256k1_context *secp256k1_context_create(
-<     unsigned int flags
-< ) SECP256K1_WARN_UNUSED_RESULT;
-< 
-311,314d303
+299,301d297
 < SECP256K1_API secp256k1_context *secp256k1_context_clone(
 <     const secp256k1_context *ctx
 < ) SECP256K1_ARG_NONNULL(1) SECP256K1_WARN_UNUSED_RESULT;
-< 
-329,332d317
+317,319d312
 < SECP256K1_API void secp256k1_context_destroy(
 <     secp256k1_context *ctx
 < ) SECP256K1_ARG_NONNULL(1);
-< 
-636d620
+682d674
 < SECP256K1_API const secp256k1_nonce_function secp256k1_nonce_function_rfc6979;
-639d622
+685d676
 < SECP256K1_API const secp256k1_nonce_function secp256k1_nonce_function_default;

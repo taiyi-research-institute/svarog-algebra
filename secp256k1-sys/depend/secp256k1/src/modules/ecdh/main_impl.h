@@ -10,18 +10,22 @@
 #include "../../../include/secp256k1_ecdh.h"
 #include "../../ecmult_const_impl.h"
 
-static int ecdh_hash_function_sha256(unsigned char *output, const unsigned char *x32, const unsigned char *y32, void *data) {
+static int ecdh_hash_function_sha256_impl(const rustsecp256k1_v0_13_hash_ctx *hash_ctx, unsigned char *output, const unsigned char *x32, const unsigned char *y32, void *data) {
     unsigned char version = (y32[31] & 0x01) | 0x02;
     rustsecp256k1_v0_13_sha256 sha;
     (void)data;
 
     rustsecp256k1_v0_13_sha256_initialize(&sha);
-    rustsecp256k1_v0_13_sha256_write(&sha, &version, 1);
-    rustsecp256k1_v0_13_sha256_write(&sha, x32, 32);
-    rustsecp256k1_v0_13_sha256_finalize(&sha, output);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, &version, 1);
+    rustsecp256k1_v0_13_sha256_write(hash_ctx, &sha, x32, 32);
+    rustsecp256k1_v0_13_sha256_finalize(hash_ctx, &sha, output);
     rustsecp256k1_v0_13_sha256_clear(&sha);
 
     return 1;
+}
+
+static int ecdh_hash_function_sha256(unsigned char *output, const unsigned char *x32, const unsigned char *y32, void *data) {
+    return ecdh_hash_function_sha256_impl(rustsecp256k1_v0_13_get_hash_context(rustsecp256k1_v0_13_context_static), output, x32, y32, data);
 }
 
 const rustsecp256k1_v0_13_ecdh_hash_function rustsecp256k1_v0_13_ecdh_hash_function_sha256 = ecdh_hash_function_sha256;
@@ -41,10 +45,6 @@ int rustsecp256k1_v0_13_ecdh(const rustsecp256k1_v0_13_context* ctx, unsigned ch
     ARG_CHECK(point != NULL);
     ARG_CHECK(scalar != NULL);
 
-    if (hashfp == NULL) {
-        hashfp = rustsecp256k1_v0_13_ecdh_hash_function_default;
-    }
-
     rustsecp256k1_v0_13_pubkey_load(ctx, &pt, point);
     rustsecp256k1_v0_13_scalar_set_b32(&s, scalar, &overflow);
 
@@ -60,10 +60,15 @@ int rustsecp256k1_v0_13_ecdh(const rustsecp256k1_v0_13_context* ctx, unsigned ch
     rustsecp256k1_v0_13_fe_get_b32(x, &pt.x);
     rustsecp256k1_v0_13_fe_get_b32(y, &pt.y);
 
-    ret = hashfp(output, x, y, data);
+    if (hashfp == NULL || hashfp == rustsecp256k1_v0_13_ecdh_hash_function_sha256) {
+        /* Use ctx-aware function by default */
+        ret = ecdh_hash_function_sha256_impl(rustsecp256k1_v0_13_get_hash_context(ctx), output, x, y, data);
+    } else {
+        ret = hashfp(output, x, y, data);
+    }
 
-    rustsecp256k1_v0_13_memclear(x, sizeof(x));
-    rustsecp256k1_v0_13_memclear(y, sizeof(y));
+    rustsecp256k1_v0_13_memclear_explicit(x, sizeof(x));
+    rustsecp256k1_v0_13_memclear_explicit(y, sizeof(y));
     rustsecp256k1_v0_13_scalar_clear(&s);
     rustsecp256k1_v0_13_ge_clear(&pt);
     rustsecp256k1_v0_13_gej_clear(&res);

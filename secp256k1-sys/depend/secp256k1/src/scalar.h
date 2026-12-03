@@ -22,10 +22,10 @@
 /** Clear a scalar to prevent the leak of sensitive data. */
 static void rustsecp256k1_v0_13_scalar_clear(rustsecp256k1_v0_13_scalar *r);
 
-/** Access bits (1 < count <= 32) from a scalar. All requested bits must belong to the same 32-bit limb. */
+/** Access bits (1 <= count <= 32) from a scalar. All requested bits must belong to the same 32-bit limb. */
 static uint32_t rustsecp256k1_v0_13_scalar_get_bits_limb32(const rustsecp256k1_v0_13_scalar *a, unsigned int offset, unsigned int count);
 
-/** Access bits (1 < count <= 32) from a scalar. offset + count must be < 256. Not constant time in offset and count. */
+/** Access bits (1 <= count <= 32) from a scalar. offset + count must be <= 256. Not constant time in offset and count. */
 static uint32_t rustsecp256k1_v0_13_scalar_get_bits_var(const rustsecp256k1_v0_13_scalar *a, unsigned int offset, unsigned int count);
 
 /** Set a scalar from a big endian byte array. The scalar will be reduced modulo group order `n`.
@@ -48,7 +48,7 @@ static void rustsecp256k1_v0_13_scalar_get_b32(unsigned char *bin, const rustsec
 /** Add two scalars together (modulo the group order). Returns whether it overflowed. */
 static int rustsecp256k1_v0_13_scalar_add(rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_scalar *a, const rustsecp256k1_v0_13_scalar *b);
 
-/** Conditionally add a power of two to a scalar. The result is not allowed to overflow. */
+/** Conditionally add a power of two to a scalar. The result is not allowed to overflow. Flag must be 0 or 1. */
 static void rustsecp256k1_v0_13_scalar_cadd_bit(rustsecp256k1_v0_13_scalar *r, unsigned int bit, int flag);
 
 /** Multiply two scalars (modulo the group order). */
@@ -78,7 +78,7 @@ static int rustsecp256k1_v0_13_scalar_is_even(const rustsecp256k1_v0_13_scalar *
 /** Check whether a scalar is higher than the group order divided by 2. */
 static int rustsecp256k1_v0_13_scalar_is_high(const rustsecp256k1_v0_13_scalar *a);
 
-/** Conditionally negate a number, in constant time.
+/** Conditionally negate a number, in constant time. Flag must be 0 or 1.
  * Returns -1 if the number was negated, 1 otherwise */
 static int rustsecp256k1_v0_13_scalar_cond_negate(rustsecp256k1_v0_13_scalar *a, int flag);
 
@@ -95,7 +95,7 @@ static void rustsecp256k1_v0_13_scalar_split_lambda(rustsecp256k1_v0_13_scalar *
 /** Multiply a and b (without taking the modulus!), divide by 2**shift, and round to the nearest integer. Shift must be at least 256. */
 static void rustsecp256k1_v0_13_scalar_mul_shift_var(rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_scalar *a, const rustsecp256k1_v0_13_scalar *b, unsigned int shift);
 
-/** If flag is true, set *r equal to *a; otherwise leave it. Constant-time.  Both *r and *a must be initialized.*/
+/** If flag is 1, set *r equal to *a; if flag is 0, leave it. Constant-time.  Both *r and *a must be initialized. Flag must be 0 or 1. */
 static void rustsecp256k1_v0_13_scalar_cmov(rustsecp256k1_v0_13_scalar *r, const rustsecp256k1_v0_13_scalar *a, int flag);
 
 /** Check invariants on a scalar (no-op unless VERIFY is enabled). */

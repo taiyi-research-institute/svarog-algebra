@@ -7,6 +7,7 @@
 #ifndef SECP256K1_ECMULT_GEN_H
 #define SECP256K1_ECMULT_GEN_H
 
+#include "hash.h"
 #include "scalar.h"
 #include "group.h"
 
@@ -132,12 +133,13 @@ typedef struct {
     rustsecp256k1_v0_13_fe proj_blind;
 } rustsecp256k1_v0_13_ecmult_gen_context;
 
-static void rustsecp256k1_v0_13_ecmult_gen_context_build(rustsecp256k1_v0_13_ecmult_gen_context* ctx);
+static void rustsecp256k1_v0_13_ecmult_gen_context_build(rustsecp256k1_v0_13_ecmult_gen_context* ctx, const rustsecp256k1_v0_13_hash_ctx *hash_ctx);
 static void rustsecp256k1_v0_13_ecmult_gen_context_clear(rustsecp256k1_v0_13_ecmult_gen_context* ctx);
 
 /** Multiply with the generator: R = a*G */
-static void rustsecp256k1_v0_13_ecmult_gen(const rustsecp256k1_v0_13_ecmult_gen_context* ctx, rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_scalar *a);
+static void rustsecp256k1_v0_13_ecmult_gen_gej(const rustsecp256k1_v0_13_ecmult_gen_context* ctx, rustsecp256k1_v0_13_gej *r, const rustsecp256k1_v0_13_scalar *a);
+static void rustsecp256k1_v0_13_ecmult_gen_ge(const rustsecp256k1_v0_13_ecmult_gen_context* ctx, rustsecp256k1_v0_13_ge *r, const rustsecp256k1_v0_13_scalar *a);
 
-static void rustsecp256k1_v0_13_ecmult_gen_blind(rustsecp256k1_v0_13_ecmult_gen_context *ctx, const unsigned char *seed32);
+static void rustsecp256k1_v0_13_ecmult_gen_blind(rustsecp256k1_v0_13_ecmult_gen_context *ctx, const rustsecp256k1_v0_13_hash_ctx *hash_ctx, const unsigned char *seed32);
 
 #endif /* SECP256K1_ECMULT_GEN_H */
