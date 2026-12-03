@@ -152,9 +152,9 @@ dependencies = [
 
 [[package]]
 name = "erreur"
-version = "0.2.2"
+version = "0.2.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "30018cbfb90aa22e56071c5a7c2315475bdeb9024508832b82b5059d006bd543"
+checksum = "2927bd4242d326a12a90f93fe8370067a9cca93c9dbc88dd44464adddf555f86"
 
 [[package]]
 name = "errno"
