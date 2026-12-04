@@ -145,17 +145,13 @@ int svarog_gej_eq_var(const rustsecp256k1_v0_13_gej *a,
     return rustsecp256k1_v0_13_ge_eq_var(&ga, &gb);
 }
 
-/** Scalar multiply with jacobian input: r = q * a. Handles infinity. */
+/** Multiply a public base by a secret scalar, including q = 0. */
 void svarog_ecmult_const_gej(rustsecp256k1_v0_13_gej *r,
                              const rustsecp256k1_v0_13_gej *a,
                              const rustsecp256k1_v0_13_scalar *q) {
-    if (rustsecp256k1_v0_13_gej_is_infinity(a)) {
-        rustsecp256k1_v0_13_gej_set_infinity(r);
-        return;
-    }
     rustsecp256k1_v0_13_ge a_aff;
     rustsecp256k1_v0_13_gej a_copy = *a;
-    rustsecp256k1_v0_13_ge_set_gej_var(&a_aff, &a_copy);
+    rustsecp256k1_v0_13_ge_set_gej(&a_aff, &a_copy);
     rustsecp256k1_v0_13_ecmult_const(r, &a_aff, q);
 }
 
@@ -178,29 +174,34 @@ void svarog_gej_from_storage(rustsecp256k1_v0_13_gej *r,
     rustsecp256k1_v0_13_gej_set_ge(r, &tmp);
 }
 
-/** Serialize jacobian point to compressed (33-byte) or uncompressed (65-byte).
- *  Returns the number of bytes written, or 0 for infinity. */
+/** Write 33 or 65 bytes in constant time with respect to the point.
+ *  Svarog encodes infinity as a normal prefix followed by zero coordinates. */
+void svarog_gej_serialize_ct(unsigned char *out, const rustsecp256k1_v0_13_gej *a, int compressed) {
+    rustsecp256k1_v0_13_ge a_aff;
+    rustsecp256k1_v0_13_gej a_copy = *a;
+    const rustsecp256k1_v0_13_fe zero = SECP256K1_FE_CONST(0, 0, 0, 0, 0, 0, 0, 0);
+    rustsecp256k1_v0_13_ge_set_gej(&a_aff, &a_copy);
+    rustsecp256k1_v0_13_fe_cmov(&a_aff.x, &zero, a_aff.infinity);
+    rustsecp256k1_v0_13_fe_cmov(&a_aff.y, &zero, a_aff.infinity);
+    rustsecp256k1_v0_13_fe_normalize(&a_aff.x);
+    rustsecp256k1_v0_13_fe_normalize(&a_aff.y);
+    rustsecp256k1_v0_13_fe_get_b32(out + 1, &a_aff.x);
+    if (compressed) {
+        out[0] = 0x02 | rustsecp256k1_v0_13_fe_is_odd(&a_aff.y);
+    } else {
+        out[0] = 0x04;
+        rustsecp256k1_v0_13_fe_get_b32(out + 33, &a_aff.y);
+    }
+    rustsecp256k1_v0_13_ge_clear(&a_aff);
+    rustsecp256k1_v0_13_gej_clear(&a_copy);
+}
+
+/** Original SEC1 interface: leave the outputs untouched and return 0 for infinity. */
 int svarog_gej_serialize(unsigned char *out, int *outlen,
                          const rustsecp256k1_v0_13_gej *a, int compressed) {
     if (rustsecp256k1_v0_13_gej_is_infinity(a)) return 0;
-    rustsecp256k1_v0_13_ge a_aff;
-    rustsecp256k1_v0_13_gej a_copy = *a;
-    rustsecp256k1_v0_13_ge_set_gej_var(&a_aff, &a_copy);
-    rustsecp256k1_v0_13_fe_normalize_var(&a_aff.x);
-    rustsecp256k1_v0_13_fe_normalize_var(&a_aff.y);
-    unsigned char x[32], y[32];
-    rustsecp256k1_v0_13_fe_get_b32(x, &a_aff.x);
-    rustsecp256k1_v0_13_fe_get_b32(y, &a_aff.y);
-    if (compressed) {
-        *outlen = 33;
-        out[0] = (y[31] & 1) ? 0x03 : 0x02;
-        memcpy(out + 1, x, 32);
-    } else {
-        *outlen = 65;
-        out[0] = 0x04;
-        memcpy(out + 1, x, 32);
-        memcpy(out + 33, y, 32);
-    }
+    svarog_gej_serialize_ct(out, a, compressed);
+    *outlen = compressed ? 33 : 65;
     return 1;
 }
 
@@ -316,6 +317,15 @@ int svarog_seckey_inverse(unsigned char *seckey) {
     rustsecp256k1_v0_13_scalar_inverse_var(&inv, &s);
     rustsecp256k1_v0_13_scalar_get_b32(seckey, &inv);
     return 1;
+}
+
+/** Invert a 32-byte big-endian scalar in constant time, mapping zero to zero. */
+void svarog_scalar_inverse_b32(unsigned char *bytes) {
+    rustsecp256k1_v0_13_scalar s;
+    rustsecp256k1_v0_13_scalar_set_b32(&s, bytes, NULL);
+    rustsecp256k1_v0_13_scalar_inverse(&s, &s);
+    rustsecp256k1_v0_13_scalar_get_b32(bytes, &s);
+    rustsecp256k1_v0_13_scalar_clear(&s);
 }
 
 #endif /* SVAROG_ALGEBRA_IMPL_H */

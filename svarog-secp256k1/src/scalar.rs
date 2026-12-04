@@ -12,14 +12,26 @@ pub struct Scalar(pub(crate) [u8; 32]);
 impl Scalar {
     /// Convert to internal C scalar representation (4×u64, native endian).
     pub(crate) fn to_cscalar(&self) -> ffi::CScalar {
-        cscalar_from_bytes(&self.0)
+        cscalar_from_bytes(&self.0).0
     }
 }
 
-fn cscalar_from_bytes(bytes: &[u8; 32]) -> ffi::CScalar {
+fn cscalar_from_bytes(bytes: &[u8; 32]) -> (ffi::CScalar, bool) {
     let mut scalar = ffi::CScalar { d: [0; 4] };
-    unsafe { ffi::svarog_scalar_set_b32(&mut scalar, bytes.as_ptr(), core::ptr::null_mut()) };
-    scalar
+    let mut overflow = 0;
+    unsafe { ffi::svarog_scalar_set_b32(&mut scalar, bytes.as_ptr(), &mut overflow) };
+    (scalar, overflow != 0)
+}
+
+fn sample_uniform(mut fill: impl FnMut(&mut [u8; 32])) -> Scalar {
+    let mut bytes = [0u8; 32];
+    loop {
+        fill(&mut bytes);
+        let (_, overflow) = cscalar_from_bytes(&bytes);
+        if !overflow {
+            return Scalar(bytes);
+        }
+    }
 }
 
 impl abs::TrScalar<Secp256k1> for Scalar {
@@ -40,16 +52,16 @@ impl abs::TrScalar<Secp256k1> for Scalar {
         }
     }
 
-    /// Draw from the OS RNG directly rather than from `rand::rng()`.
+    /// Sample uniformly from the scalar field using the OS RNG.
     /// `ThreadRng` caches a ChaCha12 state per thread and is NOT reseeded on
     /// `fork(2)`, so a forked child would replay the parent's scalars --
     /// fatal for ECDSA nonces. `SysRng` is fork-safe.
     fn new_rand() -> Self {
-        let mut num = [0u8; 32];
-        SysRng
-            .try_fill_bytes(&mut num)
-            .expect("OS random number generator failure");
-        Self::new_from_bytes(&num)
+        sample_uniform(|bytes| {
+            SysRng
+                .try_fill_bytes(bytes)
+                .expect("OS random number generator failure")
+        })
     }
 
     // Reduce the least significant 32 bytes of the big-endian input modulo the group order.
@@ -57,7 +69,7 @@ impl abs::TrScalar<Secp256k1> for Scalar {
         let mut num = [0u8; 32];
         let len = buf.len().min(32);
         num[32 - len..].copy_from_slice(&buf[buf.len() - len..]);
-        let reduced = cscalar_from_bytes(&num);
+        let (reduced, _) = cscalar_from_bytes(&num);
         unsafe { ffi::svarog_scalar_get_b32(num.as_mut_ptr(), &reduced) };
         Scalar(num)
     }
@@ -136,15 +148,11 @@ impl abs::TrScalar<Secp256k1> for Scalar {
         x
     }
 
-    /// Compute $$x^{-1} \pmod n$$ (variable-time).
+    /// Invert in constant time, mapping zero to zero.
     #[inline]
     fn inv_ct(&self) -> Self {
-        if self == Secp256k1::zero() {
-            return Secp256k1::zero().clone();
-        }
         let mut x = self.clone();
-        let success = unsafe { ffi::svarog_seckey_inverse(x.as_mut_c_ptr()) };
-        assert_eq!(success, 1);
+        unsafe { ffi::svarog_scalar_inverse_b32(x.as_mut_c_ptr()) };
         x
     }
 
@@ -210,5 +218,23 @@ impl secp256k1_sys::CPtr for Scalar {
     fn as_mut_c_ptr(&mut self) -> *mut Self::Target {
         let &mut Scalar(ref mut dat) = self;
         dat.as_mut_ptr()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn uniform_sampler_retries_out_of_range_and_accepts_both_endpoints() {
+        let order: [u8; 32] = Secp256k1::curve_order_bytes().try_into().unwrap();
+        let mut last = order;
+        last[31] -= 1;
+        for accepted in [[0u8; 32], last] {
+            let mut draws = [order, [0xff; 32], accepted].into_iter();
+            let scalar = sample_uniform(|bytes| *bytes = draws.next().unwrap());
+            assert_eq!(scalar.0, accepted);
+            assert!(draws.next().is_none());
+        }
     }
 }

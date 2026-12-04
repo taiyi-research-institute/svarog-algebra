@@ -15,5 +15,5 @@ serde = { version = "1.0.229", features = ["derive"] }
 
 [dev-dependencies]
 rand = "0.10.4"
-svarog-secp256k1 = { path = "../svarog-secp256k1", version = "0.1.2" }
-svarog-curve25519 = { path = "../svarog-curve25519", version = "0.1.1" }
+svarog-secp256k1 = { path = "../svarog-secp256k1", version = "0.1.3" }
+svarog-curve25519 = { path = "../svarog-curve25519", version = "0.2.0" }

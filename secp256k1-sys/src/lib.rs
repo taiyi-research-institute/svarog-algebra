@@ -2149,6 +2149,10 @@ extern "C" {
         out: *mut c_uchar, outlen: *mut c_int,
         a: *const Gej, compressed: c_int,
     ) -> c_int;
+    /// Writes the Svarog point encoding in constant time, including the identity.
+    /// `out` must hold 33 bytes when `compressed != 0`, otherwise 65 bytes.
+    #[link_name = "svarog_secp256k1_v0_1_svarog_gej_serialize_ct"]
+    pub fn svarog_gej_serialize_ct(out: *mut c_uchar, a: *const Gej, compressed: c_int);
     #[link_name = "svarog_secp256k1_v0_1_svarog_gej_parse"]
     pub fn svarog_gej_parse(
         r: *mut Gej, input: *const c_uchar, inputlen: c_int,
@@ -2189,6 +2193,8 @@ extern "C" {
     // --- High-level seckey inverse (operates on [u8;32] like other ec_seckey_* fns) ---
     #[link_name = "svarog_secp256k1_v0_1_svarog_seckey_inverse"]
     pub fn svarog_seckey_inverse(seckey: *mut c_uchar) -> c_int;
+    #[link_name = "svarog_secp256k1_v0_1_svarog_scalar_inverse_b32"]
+    pub fn svarog_scalar_inverse_b32(bytes: *mut c_uchar);
 }
 
 #[cfg(test)]

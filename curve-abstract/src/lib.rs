@@ -33,7 +33,10 @@ pub trait TrScalar<C: TrCurve>:
     fn neg(&self) -> Self;
     fn sub(&self, other: &Self) -> Self;
     fn mul(&self, other: &Self) -> Self;
+    /// Invert a secret scalar in constant time, mapping zero to zero.
+    /// Each backend must provide its own constant-time implementation.
     fn inv_ct(&self) -> Self;
+    /// Invert a public scalar. Execution time may depend on its value.
     fn inv_vt(&self) -> Self;
 }
 

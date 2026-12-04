@@ -3,6 +3,17 @@ use curve_abstract::{TrPoint, TrScalar};
 use crate::{Point, Scalar};
 
 #[test]
+fn scalar_inv_ct_preserves_zero_and_inverts_nonzero_values() {
+    let zero = Scalar::new(0);
+    assert_eq!(zero.inv_ct(), zero);
+
+    let one = Scalar::new(1);
+    for scalar in [one.clone(), Scalar::new(2), Scalar::new(-1)] {
+        assert_eq!(scalar.mul(&scalar.inv_ct()), one);
+    }
+}
+
+#[test]
 #[allow(non_snake_case)]
 fn test_sign_verify() {
     use std::io::{Seek, SeekFrom};

@@ -32,12 +32,12 @@ impl abs::TrPoint<Secp256k1> for Point {
 
     #[inline]
     fn to_bytes(&self) -> Vec<u8> {
-        self.serialize_compressed()
+        self.encode(true)
     }
 
     #[inline]
     fn to_bytes_long(&self) -> Vec<u8> {
-        self.serialize_uncompressed()
+        self.encode(false)
     }
 
     #[inline]
@@ -84,9 +84,6 @@ impl abs::TrPoint<Secp256k1> for Point {
 
     #[inline]
     fn new_gx(x: &Scalar) -> Self {
-        if x == Secp256k1::zero() {
-            return *Secp256k1::identity();
-        }
         let cs = x.to_cscalar();
         let mut r = ffi::Gej::new_infinity();
         unsafe { ffi::svarog_ecmult_gen(thlocal_ctx(), &mut r, &cs) };
@@ -95,9 +92,6 @@ impl abs::TrPoint<Secp256k1> for Point {
 
     #[inline]
     fn mul_x(&self, other: &Scalar) -> Point {
-        if other == Secp256k1::zero() {
-            return *Secp256k1::identity();
-        }
         let cs = other.to_cscalar();
         let mut r = ffi::Gej::new_infinity();
         unsafe { ffi::svarog_ecmult_const_gej(&mut r, &self.0, &cs) };
@@ -110,7 +104,7 @@ impl Serialize for Point {
     where
         S: serde::Serializer,
     {
-        self.serialize_compressed().serialize(serializer)
+        self.encode(true).serialize(serializer)
     }
 }
 
@@ -164,41 +158,16 @@ impl Point {
         Ok(Point(r))
     }
 
-    fn serialize_compressed(&self) -> Vec<u8> {
-        if self.is_infinity() {
-            return Self::ID_BYTES33.to_vec();
-        }
-        let mut buf = vec![0u8; 33];
-        let mut outlen: c_int = 33;
-        let ok = unsafe {
-            ffi::svarog_gej_serialize(buf.as_mut_ptr(), &mut outlen, &self.0, 1)
-        };
-        assert_eq!(ok, 1);
+    fn encode(&self, compressed: bool) -> Vec<u8> {
+        let mut buf = vec![0u8; if compressed { 33 } else { 65 }];
+        unsafe { ffi::svarog_gej_serialize_ct(buf.as_mut_ptr(), &self.0, c_int::from(compressed)) };
         buf
-    }
-
-    fn serialize_uncompressed(&self) -> Vec<u8> {
-        if self.is_infinity() {
-            return Self::ID_BYTES65.to_vec();
-        }
-        let mut buf = vec![0u8; 65];
-        let mut outlen: c_int = 65;
-        let ok = unsafe {
-            ffi::svarog_gej_serialize(buf.as_mut_ptr(), &mut outlen, &self.0, 0)
-        };
-        assert_eq!(ok, 1);
-        buf
-    }
-
-    #[inline]
-    fn is_infinity(&self) -> bool {
-        unsafe { ffi::svarog_gej_is_infinity(&self.0) == 1 }
     }
 }
 
 impl fmt::LowerHex for Point {
     fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
-        let ser = self.serialize_uncompressed();
+        let ser = self.encode(false);
         for ch in &ser[1..33] {
             write!(f, "{:02x}", *ch)?;
         }

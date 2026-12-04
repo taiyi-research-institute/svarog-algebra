@@ -172,6 +172,36 @@ fn test_point() {
 }
 
 #[test]
+fn scalar_multiplication_preserves_point_encodings() {
+    let x = Integer::from_str_radix(
+        "c6047f9441ed7d6d3045406e95c07cd85c778e4b8cef3ca7abac09b95c709ee5",
+        16,
+    )
+    .unwrap()
+    .to_digits::<u8>(Order::Msf);
+    let y = Integer::from_str_radix(
+        "1ae168fea63dc339a3c58419466ceaeef7f632653266d0e1236431a950cfe52a",
+        16,
+    )
+    .unwrap()
+    .to_digits::<u8>(Order::Msf);
+    let two = Scalar::new(2);
+    for point in [Point::new_gx(&two), Secp256k1::generator().mul_x(&two)] {
+        assert_eq!(point.to_bytes(), [&[0x02][..], &x].concat());
+        assert_eq!(point.to_bytes_long(), [&[0x04][..], &x, &y].concat());
+        assert_eq!(point.neg().to_bytes(), [&[0x03][..], &x].concat());
+    }
+    for point in [
+        Point::new_gx(Secp256k1::zero()),
+        Secp256k1::generator().mul_x(Secp256k1::zero()),
+        Secp256k1::identity().mul_x(&two),
+    ] {
+        assert_eq!(point.to_bytes(), Point::ID_BYTES33);
+        assert_eq!(point.to_bytes_long(), Point::ID_BYTES65);
+    }
+}
+
+#[test]
 fn test_points_fromto_bytes() {
     {
         let p = Point::new_gx(&Scalar::new_rand());

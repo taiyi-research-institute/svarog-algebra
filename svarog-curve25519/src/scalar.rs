@@ -1,5 +1,6 @@
 use curve_abstract::{TrCurve, TrScalar};
 use curve25519_dalek::Scalar as EdwardScalar;
+use group::ff::Field;
 use rand::{TryRng, rngs::SysRng};
 use rug::Integer;
 use serde::{Deserialize, Serialize};
@@ -85,11 +86,7 @@ impl TrScalar<Curve25519> for Scalar {
 
     #[inline]
     fn inv_ct(&self) -> Self {
-        if self.0 == EdwardScalar::ZERO {
-            Self(EdwardScalar::ZERO)
-        } else {
-            Self(self.0.invert())
-        }
+        Self(Field::invert(&self.0).unwrap_or(EdwardScalar::ZERO))
     }
 
     #[inline]
